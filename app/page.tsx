@@ -1,14 +1,15 @@
 'use client';
-
 /* eslint-disable @next/next/no-img-element */
 
 import { useState, useRef, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-type View = 'wizard' | 'loading' | 'result';
+type View = 'onboarding' | 'dashboard' | 'loading' | 'result';
 type Step = 1 | 2 | 3;
 
-const MAX_CHARS = 50;
+type UploadedImage = { id: string; file: File; preview: string };
+
+const MAX_CONTEXT_CHARS = 300;
 const MAX_FILE_MB = 5;
 
 const fade = {
@@ -18,35 +19,45 @@ const fade = {
 };
 
 /**
- * Genera un SVG "dummy" usando el texto y logo del usuario.
- * Retorna un data URL usable como <img src> y descargable.
+ * Genera el banner (SVG) con contexto + logo + imagen de producto opcional.
  */
-function buildBannerDataUrl(text: string, logoDataUrl: string | null): string {
+function buildBannerDataUrl({
+  context,
+  logoDataUrl,
+  productDataUrl,
+}: {
+  context: string;
+  logoDataUrl: string | null;
+  productDataUrl: string | null;
+}): string {
   const escape = (s: string) =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
 
-  // Word-wrap a ~22 caracteres por línea
-  const words = text.split(/\s+/);
+  const words = context.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = '';
-  const maxCharsPerLine = 22;
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length <= maxCharsPerLine) {
-      current = candidate;
-    } else {
+  const maxPerLine = 22;
+  for (const w of words) {
+    const c = current ? `${current} ${w}` : w;
+    if (c.length <= maxPerLine) current = c;
+    else {
       if (current) lines.push(current);
-      current = word;
+      current = w;
     }
   }
   if (current) lines.push(current);
 
-  const startY = 340;
-  const lineHeight = 80;
+  const startY = 400;
+  const lineHeight = 72;
   const textLines = lines
+    .slice(0, 4)
     .map(
       (line, i) =>
-        `<text x="80" y="${startY + i * lineHeight}" fill="#ffffff" font-family="Georgia, 'Times New Roman', serif" font-size="60">${escape(line)}</text>`
+        `<text x="80" y="${startY + i * lineHeight}" fill="#ffffff" font-family="Georgia, 'Times New Roman', serif" font-size="56">${escape(line)}</text>`
     )
     .join('');
 
@@ -54,80 +65,108 @@ function buildBannerDataUrl(text: string, logoDataUrl: string | null): string {
     ? `<image href="${logoDataUrl}" x="80" y="80" height="100" preserveAspectRatio="xMinYMin meet"/>`
     : '';
 
+  const bgPart = productDataUrl
+    ? `<image href="${productDataUrl}" x="0" y="0" width="1200" height="630" preserveAspectRatio="xMidYMid slice" opacity="0.35"/>`
+    : '';
+
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
     <rect width="1200" height="630" fill="#0a0a0a"/>
+    ${bgPart}
     ${logoPart}
     ${textLines}
-    <line x1="80" y1="550" x2="240" y2="550" stroke="#ffffff" stroke-width="2"/>
-    <text x="80" y="590" fill="#888888" font-family="Helvetica, Arial, sans-serif" font-size="18" letter-spacing="6">PROMOCIÓN</text>
+    <line x1="80" y1="560" x2="240" y2="560" stroke="#ffffff" stroke-width="2"/>
+    <text x="80" y="600" fill="#888888" font-family="Helvetica, Arial, sans-serif" font-size="18" letter-spacing="6">PROMOCIÓN</text>
   </svg>`;
 
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 export default function HomePage() {
-  const [view, setView] = useState<View>('wizard');
+  const [view, setView] = useState<View>('onboarding');
   const [step, setStep] = useState<Step>(1);
 
-  const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [logoPreview, setLogoPreview] = useState<string | null>(null);
-  const [bannerText, setBannerText] = useState('');
+  // Onboarding
+  const [logos, setLogos] = useState<UploadedImage[]>([]);
 
-  const [isDragging, setIsDragging] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Dashboard
+  const [context, setContext] = useState('');
+  const [productImages, setProductImages] = useState<UploadedImage[]>([]);
+  const [generateFromScratch, setGenerateFromScratch] = useState(false);
 
+  // Result
   const [resultImage, setResultImage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = (file: File) => {
+  // UI
+  const [error, setError] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState(false);
+  const [logoDragging, setLogoDragging] = useState(false);
+  const [productDragging, setProductDragging] = useState(false);
+
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const productInputRef = useRef<HTMLInputElement>(null);
+
+  const readFiles = (files: File[]): Promise<UploadedImage[]> =>
+    Promise.all(
+      files.map(
+        (file) =>
+          new Promise<UploadedImage>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (e) =>
+              resolve({
+                id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                file,
+                preview: e.target?.result as string,
+              });
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+
+  const filterValid = (files: File[]) =>
+    files.filter(
+      (f) => f.type.startsWith('image/') && f.size <= MAX_FILE_MB * 1024 * 1024
+    );
+
+  const addLogos = async (files: File[]) => {
     setError(null);
-    if (!file.type.startsWith('image/')) {
-      setError('Por favor, sube una imagen válida (PNG, JPG o SVG).');
-      return;
-    }
-    if (file.size > MAX_FILE_MB * 1024 * 1024) {
-      setError(`El archivo excede los ${MAX_FILE_MB}MB.`);
-      return;
-    }
-    setLogoFile(file);
-    const reader = new FileReader();
-    reader.onload = (e) => setLogoPreview(e.target?.result as string);
-    reader.readAsDataURL(file);
+    const valid = filterValid(files);
+    if (valid.length < files.length)
+      setError('Algunos archivos fueron ignorados (formato no válido o > 5MB).');
+    if (valid.length === 0) return;
+    const newLogos = await readFiles(valid);
+    setLogos((prev) => [...prev, ...newLogos]);
   };
 
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) handleFile(file);
-  };
-
-  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const onFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) handleFile(file);
+  const addProductImages = async (files: File[]) => {
+    setError(null);
+    const valid = filterValid(files);
+    if (valid.length < files.length)
+      setError('Algunos archivos fueron ignorados (formato no válido o > 5MB).');
+    if (valid.length === 0) return;
+    const newImages = await readFiles(valid);
+    setProductImages((prev) => [...prev, ...newImages]);
   };
 
   const handleGenerate = () => {
     setView('loading');
-    // Simulamos un proceso de generación con IA
     setTimeout(() => {
-      const dataUrl = buildBannerDataUrl(bannerText || 'Tu banner', logoPreview);
+      const dataUrl = buildBannerDataUrl({
+        context: context || 'Tu promoción',
+        logoDataUrl: logos[0]?.preview ?? null,
+        productDataUrl: productImages[0]?.preview ?? null,
+      });
       setResultImage(dataUrl);
       setView('result');
     }, 3000);
   };
 
   const handleReset = () => {
-    setView('wizard');
+    setView('onboarding');
     setStep(1);
-    setLogoFile(null);
-    setLogoPreview(null);
-    setBannerText('');
+    setLogos([]);
+    setContext('');
+    setProductImages([]);
+    setGenerateFromScratch(false);
     setResultImage(null);
     setError(null);
   };
@@ -145,18 +184,136 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-white text-black antialiased">
       <div className="mx-auto flex min-h-screen max-w-2xl flex-col px-6 py-10 sm:px-8">
-        {/* Header */}
+        {/* Header con Logo.jpg desde /public */}
         <header className="mb-10 flex items-center justify-between border-b border-black pb-6">
-          <h1 className="font-serif text-2xl tracking-tight">Banner Studio</h1>
+          {logoError ? (
+            <span className="font-serif text-xl tracking-tight">Banner Studio</span>
+          ) : (
+            <img
+              src="/Logo.jpg"
+              alt="Banner Studio"
+              className="h-10 w-auto object-contain"
+              onError={() => setLogoError(true)}
+            />
+          )}
           <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-            MVP · v0.1
+            MVP · v0.2
           </span>
         </header>
 
         <AnimatePresence mode="wait">
-          {/* ============ WIZARD ============ */}
-          {view === 'wizard' && (
-            <motion.div key="wizard" {...fade} className="flex flex-1 flex-col">
+          {/* ==================== ONBOARDING ==================== */}
+          {view === 'onboarding' && (
+            <motion.div key="onboarding" {...fade} className="flex flex-1 flex-col">
+              <div className="mb-8">
+                <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                  Paso previo
+                </p>
+                <h2 className="mb-2 font-serif text-3xl leading-tight">
+                  Primero, sube tu logo
+                </h2>
+                <p className="text-sm text-neutral-500">
+                  Si tienes más de una versión, sube todos. Formatos: PNG, JPG, SVG · Máx{' '}
+                  {MAX_FILE_MB}MB c/u.
+                </p>
+              </div>
+
+              <div
+                onClick={() => logoInputRef.current?.click()}
+                onDrop={(e: DragEvent<HTMLDivElement>) => {
+                  e.preventDefault();
+                  setLogoDragging(false);
+                  if (e.dataTransfer.files)
+                    addLogos(Array.from(e.dataTransfer.files));
+                }}
+                onDragOver={(e: DragEvent<HTMLDivElement>) => {
+                  e.preventDefault();
+                  setLogoDragging(true);
+                }}
+                onDragLeave={() => setLogoDragging(false)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    logoInputRef.current?.click();
+                  }
+                }}
+                className={`flex aspect-video cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed transition-colors ${
+                  logoDragging
+                    ? 'border-black bg-neutral-50'
+                    : 'border-neutral-300 hover:border-neutral-500'
+                }`}
+              >
+                <div className="px-6 text-center">
+                  <p className="mb-1 text-sm font-medium">Arrastra tus logos aquí</p>
+                  <p className="text-xs text-neutral-500">
+                    o haz clic para seleccionar (puedes elegir varios)
+                  </p>
+                </div>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    if (e.target.files) addLogos(Array.from(e.target.files));
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </div>
+
+              {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
+
+              {logos.length > 0 && (
+                <div className="mt-6">
+                  <p className="mb-3 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                    {logos.length} logo{logos.length > 1 ? 's' : ''} cargado
+                    {logos.length > 1 ? 's' : ''}
+                  </p>
+                  <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+                    {logos.map((logo) => (
+                      <div
+                        key={logo.id}
+                        className="group relative aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 p-2"
+                      >
+                        <img
+                          src={logo.preview}
+                          alt={logo.file.name}
+                          className="h-full w-full object-contain"
+                        />
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLogos((prev) => prev.filter((l) => l.id !== logo.id));
+                          }}
+                          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                          aria-label="Eliminar logo"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-auto pt-8">
+                <button
+                  onClick={() => setView('dashboard')}
+                  disabled={logos.length === 0}
+                  className="w-full rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  Continuar
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* ==================== DASHBOARD ==================== */}
+          {view === 'dashboard' && (
+            <motion.div key="dashboard" {...fade} className="flex flex-1 flex-col">
               {/* Step indicator */}
               <div className="mb-10 flex items-center gap-3">
                 {[1, 2, 3].map((n) => (
@@ -183,98 +340,183 @@ export default function HomePage() {
 
               <div className="flex-1">
                 <AnimatePresence mode="wait">
-                  {/* ---------- STEP 1: LOGO ---------- */}
+                  {/* ---- PASO 1: CONTEXTO ---- */}
                   {step === 1 && (
-                    <motion.div key="s1" {...fade}>
-                      <h2 className="mb-2 font-serif text-3xl">Sube tu logo</h2>
+                    <motion.div key="d1" {...fade}>
+                      <h2 className="mb-2 font-serif text-3xl">
+                        Contexto de la promoción
+                      </h2>
                       <p className="mb-8 text-sm text-neutral-500">
-                        Formatos aceptados: PNG, JPG, SVG · Máx {MAX_FILE_MB}MB
+                        Cuéntanos qué quieres comunicar. Máximo {MAX_CONTEXT_CHARS}{' '}
+                        caracteres.
                       </p>
 
-                      <div
-                        onClick={() => fileInputRef.current?.click()}
-                        onDrop={onDrop}
-                        onDragOver={onDragOver}
-                        onDragLeave={() => setIsDragging(false)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            fileInputRef.current?.click();
+                      <div className="border-b-2 border-black pb-2">
+                        <textarea
+                          value={context}
+                          onChange={(e) =>
+                            setContext(e.target.value.slice(0, MAX_CONTEXT_CHARS))
                           }
-                        }}
-                        className={`flex aspect-video cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed transition-colors ${
-                          isDragging
-                            ? 'border-black bg-neutral-50'
-                            : 'border-neutral-300 hover:border-neutral-500'
+                          placeholder="Ej. Promoción de verano: 2x1 en tacos al pastor todos los martes…"
+                          rows={4}
+                          autoFocus
+                          className="w-full resize-none bg-transparent font-serif text-xl leading-relaxed outline-none placeholder:text-neutral-300"
+                        />
+                      </div>
+                      <div className="mt-2 flex justify-between text-xs text-neutral-500">
+                        <span>Detalles, oferta, público objetivo…</span>
+                        <span>
+                          {context.length}/{MAX_CONTEXT_CHARS}
+                        </span>
+                      </div>
+
+                      <div className="mt-8 flex gap-3">
+                        <button
+                          onClick={() => setView('onboarding')}
+                          className="rounded-full border border-neutral-300 px-6 py-4 text-sm font-medium transition-colors hover:border-black"
+                        >
+                          Atrás
+                        </button>
+                        <button
+                          onClick={() => setStep(2)}
+                          disabled={!context.trim()}
+                          className="flex-1 rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30"
+                        >
+                          Continuar
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+
+                  {/* ---- PASO 2: IMÁGENES ---- */}
+                  {step === 2 && (
+                    <motion.div key="d2" {...fade}>
+                      <h2 className="mb-2 font-serif text-3xl">
+                        Imágenes del producto
+                      </h2>
+                      <p className="mb-6 text-sm text-neutral-500">
+                        Sube fotos reales o deja que generemos una desde cero.
+                      </p>
+
+                      {/* Pill toggle */}
+                      <button
+                        onClick={() => setGenerateFromScratch((v) => !v)}
+                        className={`mb-6 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium transition-colors ${
+                          generateFromScratch
+                            ? 'border-black bg-black text-white'
+                            : 'border-neutral-300 text-neutral-700 hover:border-black'
                         }`}
                       >
-                        {logoPreview ? (
-                          <img
-                            src={logoPreview}
-                            alt="Vista previa del logo"
-                            className="max-h-40 max-w-[80%] object-contain"
-                          />
-                        ) : (
+                        {generateFromScratch && <span>✓</span>}
+                        Generar imagen desde cero
+                      </button>
+
+                      <div
+                        className={`transition-opacity ${
+                          generateFromScratch
+                            ? 'pointer-events-none opacity-40'
+                            : ''
+                        }`}
+                      >
+                        <div
+                          onClick={() =>
+                            !generateFromScratch && productInputRef.current?.click()
+                          }
+                          onDrop={(e: DragEvent<HTMLDivElement>) => {
+                            e.preventDefault();
+                            setProductDragging(false);
+                            if (!generateFromScratch && e.dataTransfer.files)
+                              addProductImages(Array.from(e.dataTransfer.files));
+                          }}
+                          onDragOver={(e: DragEvent<HTMLDivElement>) => {
+                            e.preventDefault();
+                            if (!generateFromScratch) setProductDragging(true);
+                          }}
+                          onDragLeave={() => setProductDragging(false)}
+                          role="button"
+                          tabIndex={generateFromScratch ? -1 : 0}
+                          onKeyDown={(e) => {
+                            if (
+                              (e.key === 'Enter' || e.key === ' ') &&
+                              !generateFromScratch
+                            ) {
+                              e.preventDefault();
+                              productInputRef.current?.click();
+                            }
+                          }}
+                          className={`flex aspect-video cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed transition-colors ${
+                            productDragging
+                              ? 'border-black bg-neutral-50'
+                              : 'border-neutral-300 hover:border-neutral-500'
+                          }`}
+                        >
                           <div className="px-6 text-center">
                             <p className="mb-1 text-sm font-medium">
-                              Arrastra tu logo aquí
+                              Arrastra tus imágenes aquí
                             </p>
                             <p className="text-xs text-neutral-500">
                               o haz clic para seleccionar
                             </p>
                           </div>
+                          <input
+                            ref={productInputRef}
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            disabled={generateFromScratch}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                              if (e.target.files)
+                                addProductImages(Array.from(e.target.files));
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </div>
+
+                        {productImages.length > 0 && (
+                          <div className="mt-6">
+                            <p className="mb-3 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                              {productImages.length} imagen
+                              {productImages.length > 1 ? 'es' : ''}
+                            </p>
+                            <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+                              {productImages.map((img) => (
+                                <div
+                                  key={img.id}
+                                  className="group relative aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50"
+                                >
+                                  <img
+                                    src={img.preview}
+                                    alt={img.file.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setProductImages((prev) =>
+                                        prev.filter((p) => p.id !== img.id)
+                                      );
+                                    }}
+                                    className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                                    aria-label="Eliminar imagen"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
                         )}
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/*"
-                          onChange={onFileChange}
-                          className="hidden"
-                        />
                       </div>
 
-                      {error && (
-                        <p className="mt-3 text-xs text-red-600">{error}</p>
+                      {generateFromScratch && (
+                        <p className="mt-4 text-xs text-neutral-500">
+                          Se generará una imagen con IA a partir del contexto. Desactiva
+                          esta opción para subir fotos reales.
+                        </p>
                       )}
 
-                      <button
-                        onClick={() => setStep(2)}
-                        disabled={!logoFile}
-                        className="mt-8 w-full rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        Continuar
-                      </button>
-                    </motion.div>
-                  )}
-
-                  {/* ---------- STEP 2: TEXTO ---------- */}
-                  {step === 2 && (
-                    <motion.div key="s2" {...fade}>
-                      <h2 className="mb-2 font-serif text-3xl">Tu mensaje</h2>
-                      <p className="mb-8 text-sm text-neutral-500">
-                        Máximo {MAX_CHARS} caracteres.
-                      </p>
-
-                      <div className="border-b-2 border-black pb-2">
-                        <input
-                          type="text"
-                          value={bannerText}
-                          onChange={(e) =>
-                            setBannerText(e.target.value.slice(0, MAX_CHARS))
-                          }
-                          placeholder="Ej. 2x1 en tacos al pastor"
-                          autoFocus
-                          className="w-full bg-transparent font-serif text-2xl outline-none placeholder:text-neutral-300"
-                        />
-                      </div>
-                      <div className="mt-2 flex justify-between text-xs text-neutral-500">
-                        <span>Promoción, oferta o mensaje corto</span>
-                        <span>
-                          {bannerText.length}/{MAX_CHARS}
-                        </span>
-                      </div>
+                      {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
 
                       <div className="mt-8 flex gap-3">
                         <button
@@ -285,7 +527,9 @@ export default function HomePage() {
                         </button>
                         <button
                           onClick={() => setStep(3)}
-                          disabled={!bannerText.trim()}
+                          disabled={
+                            !generateFromScratch && productImages.length === 0
+                          }
                           className="flex-1 rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30"
                         >
                           Continuar
@@ -294,39 +538,51 @@ export default function HomePage() {
                     </motion.div>
                   )}
 
-                  {/* ---------- STEP 3: GENERAR ---------- */}
+                  {/* ---- PASO 3: CONFIRMACIÓN ---- */}
                   {step === 3 && (
-                    <motion.div key="s3" {...fade}>
-                      <h2 className="mb-2 font-serif text-3xl">Todo listo</h2>
+                    <motion.div key="d3" {...fade}>
+                      <h2 className="mb-2 font-serif text-3xl">Confirmación</h2>
                       <p className="mb-8 text-sm text-neutral-500">
-                        Revisa los datos y genera tu diseño.
+                        Revisa los datos antes de generar tu diseño.
                       </p>
 
-                      <div className="mb-8 space-y-4 rounded-lg border border-neutral-200 p-6">
-                        <div className="flex items-center gap-4">
-                          {logoPreview && (
-                            <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded border border-neutral-100 bg-neutral-50 p-1">
-                              <img
-                                src={logoPreview}
-                                alt="Logo"
-                                className="max-h-full max-w-full object-contain"
-                              />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="text-[10px] uppercase tracking-widest text-neutral-400">
-                              Logo
-                            </p>
-                            <p className="truncate text-sm">
-                              {logoFile?.name}
-                            </p>
+                      <div className="mb-8 space-y-5 rounded-lg border border-neutral-200 p-6">
+                        <div>
+                          <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
+                            Logos ({logos.length})
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {logos.map((l) => (
+                              <div
+                                key={l.id}
+                                className="h-10 w-10 rounded border border-neutral-100 bg-neutral-50 p-1"
+                              >
+                                <img
+                                  src={l.preview}
+                                  alt=""
+                                  className="h-full w-full object-contain"
+                                />
+                              </div>
+                            ))}
                           </div>
                         </div>
                         <div className="border-t border-neutral-100 pt-4">
                           <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
-                            Mensaje
+                            Contexto
                           </p>
-                          <p className="font-serif text-lg">“{bannerText}”</p>
+                          <p className="text-sm leading-relaxed">“{context}”</p>
+                        </div>
+                        <div className="border-t border-neutral-100 pt-4">
+                          <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
+                            Imágenes
+                          </p>
+                          <p className="text-sm">
+                            {generateFromScratch
+                              ? 'Generar imagen desde cero con IA'
+                              : `${productImages.length} imagen${
+                                  productImages.length > 1 ? 'es' : ''
+                                } subida${productImages.length > 1 ? 's' : ''}`}
+                          </p>
                         </div>
                       </div>
 
@@ -351,7 +607,7 @@ export default function HomePage() {
             </motion.div>
           )}
 
-          {/* ============ LOADING ============ */}
+          {/* ==================== LOADING ==================== */}
           {view === 'loading' && (
             <motion.div
               key="loading"
@@ -363,7 +619,11 @@ export default function HomePage() {
                   <motion.div
                     initial={{ x: '-100%' }}
                     animate={{ x: '100%' }}
-                    transition={{ duration: 1.4, repeat: Infinity, ease: 'linear' }}
+                    transition={{
+                      duration: 1.4,
+                      repeat: Infinity,
+                      ease: 'linear',
+                    }}
                     className="absolute inset-0 bg-gradient-to-r from-transparent via-neutral-200 to-transparent"
                   />
                 </div>
@@ -378,7 +638,7 @@ export default function HomePage() {
             </motion.div>
           )}
 
-          {/* ============ RESULTADO ============ */}
+          {/* ==================== RESULT ==================== */}
           {view === 'result' && resultImage && (
             <motion.div key="result" {...fade} className="flex flex-1 flex-col">
               <div className="mb-6 flex items-end justify-between">
@@ -412,12 +672,10 @@ export default function HomePage() {
               </button>
 
               {/*
-                ┌──────────────────────────────────────────────────────────┐
-                │  FASE 2 · Barra de chat "¿Qué quieres cambiar?"          │
-                │  Este div es el punto de anclaje reservado.              │
-                │  Será reemplazado por el componente <ChatBar /> cuando   │
-                │  se implemente el refinamiento iterativo con IA.         │
-                └──────────────────────────────────────────────────────────┘
+                ┌──────────────────────────────────────────────────────┐
+                │  FASE 2 · Barra de chat "¿Qué quieres cambiar?"      │
+                │  Punto de anclaje reservado.                         │
+                └──────────────────────────────────────────────────────┘
               */}
               <div
                 id="chat-bar-slot"
