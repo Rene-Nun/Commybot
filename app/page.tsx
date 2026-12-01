@@ -18,9 +18,6 @@ const fade = {
   exit: { opacity: 0, y: -12 },
 };
 
-/**
- * Genera el banner (SVG) con contexto + logo + imagen de producto opcional.
- */
 function buildBannerDataUrl({
   context,
   logoDataUrl,
@@ -85,18 +82,14 @@ export default function HomePage() {
   const [view, setView] = useState<View>('onboarding');
   const [step, setStep] = useState<Step>(1);
 
-  // Onboarding
   const [logos, setLogos] = useState<UploadedImage[]>([]);
 
-  // Dashboard
   const [context, setContext] = useState('');
   const [productImages, setProductImages] = useState<UploadedImage[]>([]);
   const [generateFromScratch, setGenerateFromScratch] = useState(false);
 
-  // Result
   const [resultImage, setResultImage] = useState<string | null>(null);
 
-  // UI
   const [error, setError] = useState<string | null>(null);
   const [logoError, setLogoError] = useState(false);
   const [logoDragging, setLogoDragging] = useState(false);
@@ -183,40 +176,41 @@ export default function HomePage() {
 
   return (
     <main className="min-h-screen bg-white text-black antialiased">
-      <div className="mx-auto flex min-h-screen max-w-2xl flex-col px-6 py-10 sm:px-8">
-        {/* Header con Logo.jpg desde /public */}
-        <header className="mb-10 flex items-center justify-between border-b border-black pb-6">
+      <div className="mx-auto flex min-h-screen max-w-2xl flex-col px-6 py-6 sm:px-8">
+        {/* Header — sin borde inferior, separación reducida */}
+        <header className="mb-6 flex items-center justify-between">
           {logoError ? (
-            <span className="font-serif text-xl tracking-tight">Banner Studio</span>
+            <span className="font-serif text-xl tracking-tight">
+              Rio Bravo Labs
+            </span>
           ) : (
             <img
               src="/Logo.jpg"
-              alt="Banner Studio"
+              alt="Rio Bravo Labs"
               className="h-10 w-auto object-contain"
               onError={() => setLogoError(true)}
             />
           )}
           <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-            MVP · v0.2
+            MVP · v0.3
           </span>
         </header>
 
         <AnimatePresence mode="wait">
           {/* ==================== ONBOARDING ==================== */}
           {view === 'onboarding' && (
-            <motion.div key="onboarding" {...fade} className="flex flex-1 flex-col">
-              <div className="mb-8">
-                <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-                  Paso previo
-                </p>
-                <h2 className="mb-2 font-serif text-3xl leading-tight">
-                  Primero, sube tu logo
-                </h2>
-                <p className="text-sm text-neutral-500">
-                  Si tienes más de una versión, sube todos. Formatos: PNG, JPG, SVG · Máx{' '}
-                  {MAX_FILE_MB}MB c/u.
-                </p>
-              </div>
+            <motion.div
+              key="onboarding"
+              {...fade}
+              className="flex flex-1 flex-col"
+            >
+              <h2 className="mb-2 font-serif text-3xl leading-tight">
+                Primero, sube tu logo
+              </h2>
+              <p className="mb-6 text-sm text-neutral-500">
+                Si tienes más de una versión, sube todos. Formatos: PNG, JPG,
+                SVG · Máx {MAX_FILE_MB}MB c/u.
+              </p>
 
               <div
                 onClick={() => logoInputRef.current?.click()}
@@ -246,7 +240,9 @@ export default function HomePage() {
                 }`}
               >
                 <div className="px-6 text-center">
-                  <p className="mb-1 text-sm font-medium">Arrastra tus logos aquí</p>
+                  <p className="mb-1 text-sm font-medium">
+                    Arrastra tus logos aquí
+                  </p>
                   <p className="text-xs text-neutral-500">
                     o haz clic para seleccionar (puedes elegir varios)
                   </p>
@@ -267,8 +263,8 @@ export default function HomePage() {
               {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
 
               {logos.length > 0 && (
-                <div className="mt-6">
-                  <p className="mb-3 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                <div className="mt-4">
+                  <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
                     {logos.length} logo{logos.length > 1 ? 's' : ''} cargado
                     {logos.length > 1 ? 's' : ''}
                   </p>
@@ -286,7 +282,9 @@ export default function HomePage() {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            setLogos((prev) => prev.filter((l) => l.id !== logo.id));
+                            setLogos((prev) =>
+                              prev.filter((l) => l.id !== logo.id)
+                            );
                           }}
                           className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
                           aria-label="Eliminar logo"
@@ -299,7 +297,7 @@ export default function HomePage() {
                 </div>
               )}
 
-              <div className="mt-auto pt-8">
+              <div className="mt-6">
                 <button
                   onClick={() => setView('dashboard')}
                   disabled={logos.length === 0}
@@ -313,9 +311,12 @@ export default function HomePage() {
 
           {/* ==================== DASHBOARD ==================== */}
           {view === 'dashboard' && (
-            <motion.div key="dashboard" {...fade} className="flex flex-1 flex-col">
-              {/* Step indicator */}
-              <div className="mb-10 flex items-center gap-3">
+            <motion.div
+              key="dashboard"
+              {...fade}
+              className="flex flex-1 flex-col"
+            >
+              <div className="mb-8 flex items-center gap-3">
                 {[1, 2, 3].map((n) => (
                   <div key={n} className="flex items-center gap-3">
                     <div
@@ -347,15 +348,17 @@ export default function HomePage() {
                         Contexto de la promoción
                       </h2>
                       <p className="mb-8 text-sm text-neutral-500">
-                        Cuéntanos qué quieres comunicar. Máximo {MAX_CONTEXT_CHARS}{' '}
-                        caracteres.
+                        Cuéntanos qué quieres comunicar. Máximo{' '}
+                        {MAX_CONTEXT_CHARS} caracteres.
                       </p>
 
                       <div className="border-b-2 border-black pb-2">
                         <textarea
                           value={context}
                           onChange={(e) =>
-                            setContext(e.target.value.slice(0, MAX_CONTEXT_CHARS))
+                            setContext(
+                              e.target.value.slice(0, MAX_CONTEXT_CHARS)
+                            )
                           }
                           placeholder="Ej. Promoción de verano: 2x1 en tacos al pastor todos los martes…"
                           rows={4}
@@ -398,7 +401,6 @@ export default function HomePage() {
                         Sube fotos reales o deja que generemos una desde cero.
                       </p>
 
-                      {/* Pill toggle */}
                       <button
                         onClick={() => setGenerateFromScratch((v) => !v)}
                         className={`mb-6 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium transition-colors ${
@@ -420,17 +422,21 @@ export default function HomePage() {
                       >
                         <div
                           onClick={() =>
-                            !generateFromScratch && productInputRef.current?.click()
+                            !generateFromScratch &&
+                            productInputRef.current?.click()
                           }
                           onDrop={(e: DragEvent<HTMLDivElement>) => {
                             e.preventDefault();
                             setProductDragging(false);
                             if (!generateFromScratch && e.dataTransfer.files)
-                              addProductImages(Array.from(e.dataTransfer.files));
+                              addProductImages(
+                                Array.from(e.dataTransfer.files)
+                              );
                           }}
                           onDragOver={(e: DragEvent<HTMLDivElement>) => {
                             e.preventDefault();
-                            if (!generateFromScratch) setProductDragging(true);
+                            if (!generateFromScratch)
+                              setProductDragging(true);
                           }}
                           onDragLeave={() => setProductDragging(false)}
                           role="button"
@@ -474,8 +480,8 @@ export default function HomePage() {
                         </div>
 
                         {productImages.length > 0 && (
-                          <div className="mt-6">
-                            <p className="mb-3 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                          <div className="mt-4">
+                            <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
                               {productImages.length} imagen
                               {productImages.length > 1 ? 'es' : ''}
                             </p>
@@ -511,12 +517,14 @@ export default function HomePage() {
 
                       {generateFromScratch && (
                         <p className="mt-4 text-xs text-neutral-500">
-                          Se generará una imagen con IA a partir del contexto. Desactiva
-                          esta opción para subir fotos reales.
+                          Se generará una imagen con IA a partir del contexto.
+                          Desactiva esta opción para subir fotos reales.
                         </p>
                       )}
 
-                      {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
+                      {error && (
+                        <p className="mt-3 text-xs text-red-600">{error}</p>
+                      )}
 
                       <div className="mt-8 flex gap-3">
                         <button
@@ -570,7 +578,9 @@ export default function HomePage() {
                           <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
                             Contexto
                           </p>
-                          <p className="text-sm leading-relaxed">“{context}”</p>
+                          <p className="text-sm leading-relaxed">
+                            “{context}”
+                          </p>
                         </div>
                         <div className="border-t border-neutral-100 pt-4">
                           <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
@@ -689,9 +699,10 @@ export default function HomePage() {
           )}
         </AnimatePresence>
 
-        <footer className="mt-12 flex justify-between border-t border-neutral-100 pt-6 text-xs text-neutral-400">
-          <span>© {new Date().getFullYear()} Banner Studio</span>
-          <span>Hecho para PyMEs</span>
+        {/* Footer — Rio Bravo Labs */}
+        <footer className="mt-6 flex justify-between border-t border-neutral-100 pt-6 text-xs text-neutral-400">
+          <span>© {new Date().getFullYear()} Rio Bravo Labs</span>
+          <span>Hecho para microempresarios</span>
         </footer>
       </div>
     </main>
