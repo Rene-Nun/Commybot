@@ -13,6 +13,25 @@ const MAX_CONTEXT_CHARS = 300;
 const MAX_FILE_MB = 5;
 const MAX_PALETTE = 6;
 const DEFAULT_PALETTE = ['#DC2626', '#FFFFFF', '#000000'];
+const DEFAULT_GIRO = 'Supermercado';
+
+const GIROS = [
+  'Supermercado',
+  'Restaurante',
+  'Cafetería',
+  'Panadería',
+  'Tienda de ropa',
+  'Ferretería',
+  'Farmacia',
+  'Papelería',
+  'Florería',
+  'Barbería',
+  'Salón de belleza',
+  'Gimnasio',
+  'Otro',
+];
+
+const RESULT_IMAGE_PATH = '/Resultado.JPG';
 
 const fade = {
   initial: { opacity: 0, y: 12 },
@@ -49,66 +68,6 @@ const FORMATS = [
   { id: 'landscape', label: 'Landscape', ratio: '16:9' },
 ];
 
-function buildBannerDataUrl({
-  context,
-  logoDataUrl,
-  productDataUrl,
-}: {
-  context: string;
-  logoDataUrl: string | null;
-  productDataUrl: string | null;
-}): string {
-  const escape = (s: string) =>
-    s
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-
-  const words = context.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = '';
-  const maxPerLine = 22;
-  for (const w of words) {
-    const c = current ? `${current} ${w}` : w;
-    if (c.length <= maxPerLine) current = c;
-    else {
-      if (current) lines.push(current);
-      current = w;
-    }
-  }
-  if (current) lines.push(current);
-
-  const startY = 400;
-  const lineHeight = 72;
-  const textLines = lines
-    .slice(0, 4)
-    .map(
-      (line, i) =>
-        `<text x="80" y="${startY + i * lineHeight}" fill="#ffffff" font-family="Georgia, 'Times New Roman', serif" font-size="56">${escape(line)}</text>`
-    )
-    .join('');
-
-  const logoPart = logoDataUrl
-    ? `<image href="${logoDataUrl}" x="80" y="80" height="100" preserveAspectRatio="xMinYMin meet"/>`
-    : '';
-
-  const bgPart = productDataUrl
-    ? `<image href="${productDataUrl}" x="0" y="0" width="1200" height="630" preserveAspectRatio="xMidYMid slice" opacity="0.35"/>`
-    : '';
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-    <rect width="1200" height="630" fill="#0a0a0a"/>
-    ${bgPart}
-    ${logoPart}
-    ${textLines}
-    <line x1="80" y1="560" x2="240" y2="560" stroke="#ffffff" stroke-width="2"/>
-    <text x="80" y="600" fill="#888888" font-family="Helvetica, Arial, sans-serif" font-size="18" letter-spacing="6">PROMOCIÓN</text>
-  </svg>`;
-
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-}
-
 export default function HomePage() {
   const [view, setView] = useState<View>('onboarding');
   const [step, setStep] = useState<Step>(1);
@@ -119,10 +78,14 @@ export default function HomePage() {
   const [productImages, setProductImages] = useState<UploadedImage[]>([]);
   const [generateFromScratch, setGenerateFromScratch] = useState(false);
 
+  // Paleta + Giro (extraídos simuladamente del logo)
   const [palette, setPalette] = useState<string[]>([...DEFAULT_PALETTE]);
   const [editingPalette, setEditingPalette] = useState(false);
+  const [giro, setGiro] = useState<string>(DEFAULT_GIRO);
+  const [editingGiro, setEditingGiro] = useState(false);
 
   const [resultImage, setResultImage] = useState<string | null>(null);
+  const [resultImageError, setResultImageError] = useState(false);
   const [copy, setCopy] = useState<string>('');
 
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
@@ -158,7 +121,9 @@ export default function HomePage() {
             const reader = new FileReader();
             reader.onload = (e) =>
               resolve({
-                id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                id: `${file.name}-${Date.now()}-${Math.random()
+                  .toString(36)
+                  .slice(2)}`,
                 file,
                 preview: e.target?.result as string,
               });
@@ -202,12 +167,8 @@ export default function HomePage() {
   const handleGenerate = () => {
     setView('loading');
     setTimeout(() => {
-      const dataUrl = buildBannerDataUrl({
-        context: context || 'Tu promoción',
-        logoDataUrl: logos[0]?.preview ?? null,
-        productDataUrl: productImages[0]?.preview ?? null,
-      });
-      setResultImage(dataUrl);
+      setResultImage(RESULT_IMAGE_PATH);
+      setResultImageError(false);
       setCopy(generateCopy(context || 'tu promoción'));
       setView('result');
     }, 3000);
@@ -222,7 +183,10 @@ export default function HomePage() {
     setGenerateFromScratch(false);
     setPalette([...DEFAULT_PALETTE]);
     setEditingPalette(false);
+    setGiro(DEFAULT_GIRO);
+    setEditingGiro(false);
     setResultImage(null);
+    setResultImageError(false);
     setCopy('');
     setShareMenuOpen(false);
     setSelectedNetwork(null);
@@ -230,14 +194,22 @@ export default function HomePage() {
     setError(null);
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!resultImage) return;
-    const link = document.createElement('a');
-    link.href = resultImage;
-    link.download = `banner-${Date.now()}.svg`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    try {
+      const res = await fetch(resultImage);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `banner-${Date.now()}.jpg`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch {
+      window.open(resultImage, '_blank');
+    }
   };
 
   return (
@@ -258,7 +230,7 @@ export default function HomePage() {
             />
           )}
           <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-            MVP · v0.5
+            MVP · v0.6
           </span>
         </header>
 
@@ -385,7 +357,10 @@ export default function HomePage() {
               <div className="flex flex-col items-center gap-6 text-center">
                 <div className="relative">
                   <motion.div
-                    animate={{ scale: [1, 1.15, 1], opacity: [0.15, 0.3, 0.15] }}
+                    animate={{
+                      scale: [1, 1.15, 1],
+                      opacity: [0.15, 0.3, 0.15],
+                    }}
                     transition={{
                       duration: 2,
                       repeat: Infinity,
@@ -415,7 +390,7 @@ export default function HomePage() {
                 <div>
                   <p className="font-serif text-lg">Analizando tu logo…</p>
                   <p className="mt-1 text-xs text-neutral-500">
-                    Extrayendo colores y elementos
+                    Extrayendo colores, giro y elementos
                   </p>
                 </div>
 
@@ -444,72 +419,114 @@ export default function HomePage() {
               {...fade}
               className="flex flex-1 flex-col"
             >
-              {/* PALETA — solo visible y editable en Paso 1 */}
+              {/* PALETA + GIRO — solo en Paso 1 */}
               <AnimatePresence>
                 {step === 1 && (
                   <motion.div
-                    key="palette"
+                    key="extracted"
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
                     className="mb-6 overflow-hidden"
                   >
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-                        Paleta de colores
-                      </span>
-                      <button
-                        onClick={() => setEditingPalette((v) => !v)}
-                        className="text-xs text-neutral-500 underline-offset-2 transition-colors hover:text-black hover:underline"
-                      >
-                        {editingPalette ? 'Listo' : 'Editar'}
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {palette.map((color, index) => (
-                        <div key={index} className="relative">
-                          <label
-                            className={`block h-10 w-10 rounded-full ring-1 ring-black/20 transition-transform ${
-                              editingPalette
-                                ? 'cursor-pointer hover:scale-105'
-                                : 'cursor-default'
-                            }`}
-                            style={{ backgroundColor: color }}
-                            aria-label={`Color ${index + 1}`}
+                    <div className="space-y-4">
+                      {/* Paleta */}
+                      <div>
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                            Paleta de colores
+                          </span>
+                          <button
+                            onClick={() => setEditingPalette((v) => !v)}
+                            className="text-xs text-neutral-500 underline-offset-2 transition-colors hover:text-black hover:underline"
                           >
-                            <input
-                              type="color"
-                              value={color}
-                              onChange={(e) =>
-                                updateColor(index, e.target.value)
-                              }
-                              disabled={!editingPalette}
-                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
-                            />
-                          </label>
-                          {editingPalette && palette.length > 1 && (
+                            {editingPalette ? 'Listo' : 'Editar'}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {palette.map((color, index) => (
+                            <div key={index} className="relative">
+                              <label
+                                className={`block h-10 w-10 rounded-full ring-1 ring-black/20 transition-transform ${
+                                  editingPalette
+                                    ? 'cursor-pointer hover:scale-105'
+                                    : 'cursor-default'
+                                }`}
+                                style={{ backgroundColor: color }}
+                                aria-label={`Color ${index + 1}`}
+                              >
+                                <input
+                                  type="color"
+                                  value={color}
+                                  onChange={(e) =>
+                                    updateColor(index, e.target.value)
+                                  }
+                                  disabled={!editingPalette}
+                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                                />
+                              </label>
+                              {editingPalette && palette.length > 1 && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    removeColor(index);
+                                  }}
+                                  className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black text-[10px] leading-none text-white shadow-sm transition-colors hover:bg-neutral-700"
+                                  aria-label="Eliminar color"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                          {editingPalette && palette.length < MAX_PALETTE && (
                             <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                removeColor(index);
-                              }}
-                              className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black text-[10px] leading-none text-white shadow-sm transition-colors hover:bg-neutral-700"
-                              aria-label="Eliminar color"
+                              onClick={addColor}
+                              className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-neutral-300 text-neutral-400 transition-colors hover:border-black hover:text-black"
+                              aria-label="Agregar color"
                             >
-                              ×
+                              +
                             </button>
                           )}
                         </div>
-                      ))}
-                      {editingPalette && palette.length < MAX_PALETTE && (
-                        <button
-                          onClick={addColor}
-                          className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-neutral-300 text-neutral-400 transition-colors hover:border-black hover:text-black"
-                          aria-label="Agregar color"
-                        >
-                          +
-                        </button>
-                      )}
+                      </div>
+
+                      {/* Giro */}
+                      <div>
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                            Giro del negocio
+                          </span>
+                          <button
+                            onClick={() => setEditingGiro((v) => !v)}
+                            className="text-xs text-neutral-500 underline-offset-2 transition-colors hover:text-black hover:underline"
+                          >
+                            {editingGiro ? 'Listo' : 'Editar'}
+                          </button>
+                        </div>
+                        {!editingGiro ? (
+                          <p className="text-sm font-medium">{giro}</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {GIROS.map((g) => (
+                              <button
+                                key={g}
+                                onClick={() => {
+                                  setGiro(g);
+                                  setEditingGiro(false);
+                                }}
+                                className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                                  giro === g
+                                    ? 'border-black bg-black text-white'
+                                    : 'border-neutral-300 text-neutral-700 hover:border-black'
+                                }`}
+                              >
+                                {g}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </motion.div>
                 )}
@@ -793,6 +810,13 @@ export default function HomePage() {
 
                         <div className="border-t border-neutral-100 pt-4">
                           <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
+                            Giro
+                          </p>
+                          <p className="text-sm">{giro}</p>
+                        </div>
+
+                        <div className="border-t border-neutral-100 pt-4">
+                          <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
                             Contexto
                           </p>
                           <p className="text-sm leading-relaxed">
@@ -895,11 +919,21 @@ export default function HomePage() {
               </div>
 
               <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
-                <img
-                  src={resultImage}
-                  alt="Banner generado"
-                  className="h-auto w-full"
-                />
+                {resultImageError ? (
+                  <div className="flex aspect-[1200/630] items-center justify-center px-6 text-center text-xs text-neutral-500">
+                    Agrega{' '}
+                    <code className="mx-1 font-mono">Resultado.JPG</code> a la
+                    carpeta <code className="mx-1 font-mono">/public</code> para
+                    ver el resultado.
+                  </div>
+                ) : (
+                  <img
+                    src={resultImage}
+                    alt="Banner generado"
+                    className="h-auto w-full"
+                    onError={() => setResultImageError(true)}
+                  />
+                )}
               </div>
 
               {/* Copy sugerido */}
