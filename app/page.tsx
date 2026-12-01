@@ -33,6 +33,10 @@ const GIROS = [
 
 const RESULT_IMAGE_PATH = '/Resultado.JPG';
 
+// Duraciones de simulación (ms)
+const EXTRACTING_DURATION = 5000;
+const LOADING_DURATION = 7000;
+
 const fade = {
   initial: { opacity: 0, y: 12 },
   animate: { opacity: 1, y: 0 },
@@ -42,16 +46,9 @@ const fade = {
 const randomHex = () =>
   '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0');
 
-const generateCopy = (ctx: string) => {
-  const templates = [
-    `¡No te lo puedes perder! ${ctx}. Te esperamos. 🔥`,
-    `Solo por tiempo limitado: ${ctx}. ¡Ven antes de que se acabe! ✨`,
-    `${ctx}. Lo bueno se comparte y esto es lo mejor de la semana. 💫`,
-    `Atención: ${ctx}. Descúbrelo tú mismo. 🎉`,
-    `Te invitamos: ${ctx}. Porque mereces lo mejor. 💛`,
-  ];
-  return templates[Math.floor(Math.random() * templates.length)];
-};
+// Copy por defecto (fijo para esta prueba)
+const generateCopy = (_ctx: string) =>
+  'siempre es buen momento para un snack express😎';
 
 const NETWORKS = [
   { id: 'instagram', label: 'Instagram' },
@@ -161,7 +158,7 @@ export default function HomePage() {
     setView('extracting');
     setTimeout(() => {
       setView('dashboard');
-    }, 1800);
+    }, EXTRACTING_DURATION);
   };
 
   const handleGenerate = () => {
@@ -171,7 +168,7 @@ export default function HomePage() {
       setResultImageError(false);
       setCopy(generateCopy(context || 'tu promoción'));
       setView('result');
-    }, 3000);
+    }, LOADING_DURATION);
   };
 
   const handleReset = () => {
