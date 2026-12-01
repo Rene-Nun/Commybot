@@ -1,16 +1,10 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
 
-import {
-  useState,
-  useRef,
-  useEffect,
-  DragEvent,
-  ChangeEvent,
-} from 'react';
+import { useState, useRef, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-type View = 'onboarding' | 'dashboard' | 'loading' | 'result';
+type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result';
 type Step = 1 | 2 | 3;
 
 type UploadedImage = { id: string; file: File; preview: string };
@@ -18,6 +12,7 @@ type UploadedImage = { id: string; file: File; preview: string };
 const MAX_CONTEXT_CHARS = 300;
 const MAX_FILE_MB = 5;
 const MAX_PALETTE = 6;
+const DEFAULT_PALETTE = ['#DC2626', '#FFFFFF', '#000000'];
 
 const fade = {
   initial: { opacity: 0, y: 12 },
@@ -28,7 +23,31 @@ const fade = {
 const randomHex = () =>
   '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0');
 
-const generatePalette = (n = 3) => Array.from({ length: n }, randomHex);
+const generateCopy = (ctx: string) => {
+  const templates = [
+    `¡No te lo puedes perder! ${ctx}. Te esperamos. 🔥`,
+    `Solo por tiempo limitado: ${ctx}. ¡Ven antes de que se acabe! ✨`,
+    `${ctx}. Lo bueno se comparte y esto es lo mejor de la semana. 💫`,
+    `Atención: ${ctx}. Descúbrelo tú mismo. 🎉`,
+    `Te invitamos: ${ctx}. Porque mereces lo mejor. 💛`,
+  ];
+  return templates[Math.floor(Math.random() * templates.length)];
+};
+
+const NETWORKS = [
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'twitter', label: 'X / Twitter' },
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'linkedin', label: 'LinkedIn' },
+];
+
+const FORMATS = [
+  { id: 'post', label: 'Post', ratio: '1:1' },
+  { id: 'story', label: 'Story', ratio: '9:16' },
+  { id: 'landscape', label: 'Landscape', ratio: '16:9' },
+];
 
 function buildBannerDataUrl({
   context,
@@ -100,12 +119,15 @@ export default function HomePage() {
   const [productImages, setProductImages] = useState<UploadedImage[]>([]);
   const [generateFromScratch, setGenerateFromScratch] = useState(false);
 
-  // Paleta de colores (simulada a partir del logo)
-  const [palette, setPalette] = useState<string[]>(() => generatePalette(3));
+  const [palette, setPalette] = useState<string[]>([...DEFAULT_PALETTE]);
   const [editingPalette, setEditingPalette] = useState(false);
-  const prevLogoCount = useRef(0);
 
   const [resultImage, setResultImage] = useState<string | null>(null);
+  const [copy, setCopy] = useState<string>('');
+
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [selectedNetwork, setSelectedNetwork] = useState<string | null>(null);
+  const [selectedFormat, setSelectedFormat] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [logoError, setLogoError] = useState(false);
@@ -114,14 +136,6 @@ export default function HomePage() {
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const productInputRef = useRef<HTMLInputElement>(null);
-
-  // Regenerar paleta al subir el primer logo (simula "extraer del logo")
-  useEffect(() => {
-    if (prevLogoCount.current === 0 && logos.length > 0) {
-      setPalette(generatePalette(3));
-    }
-    prevLogoCount.current = logos.length;
-  }, [logos.length]);
 
   const updateColor = (index: number, color: string) =>
     setPalette((prev) => prev.map((c, i) => (i === index ? color : c)));
@@ -178,6 +192,13 @@ export default function HomePage() {
     setProductImages((prev) => [...prev, ...newImages]);
   };
 
+  const handleOnboardingContinue = () => {
+    setView('extracting');
+    setTimeout(() => {
+      setView('dashboard');
+    }, 1800);
+  };
+
   const handleGenerate = () => {
     setView('loading');
     setTimeout(() => {
@@ -187,6 +208,7 @@ export default function HomePage() {
         productDataUrl: productImages[0]?.preview ?? null,
       });
       setResultImage(dataUrl);
+      setCopy(generateCopy(context || 'tu promoción'));
       setView('result');
     }, 3000);
   };
@@ -198,9 +220,13 @@ export default function HomePage() {
     setContext('');
     setProductImages([]);
     setGenerateFromScratch(false);
-    setPalette(generatePalette(3));
+    setPalette([...DEFAULT_PALETTE]);
     setEditingPalette(false);
     setResultImage(null);
+    setCopy('');
+    setShareMenuOpen(false);
+    setSelectedNetwork(null);
+    setSelectedFormat(null);
     setError(null);
   };
 
@@ -232,7 +258,7 @@ export default function HomePage() {
             />
           )}
           <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-            MVP · v0.4
+            MVP · v0.5
           </span>
         </header>
 
@@ -339,12 +365,74 @@ export default function HomePage() {
 
               <div className="mt-6">
                 <button
-                  onClick={() => setView('dashboard')}
+                  onClick={handleOnboardingContinue}
                   disabled={logos.length === 0}
                   className="w-full rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   Continuar
                 </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* ==================== EXTRACTING ==================== */}
+          {view === 'extracting' && (
+            <motion.div
+              key="extracting"
+              {...fade}
+              className="flex flex-1 flex-col items-center justify-center"
+            >
+              <div className="flex flex-col items-center gap-6 text-center">
+                <div className="relative">
+                  <motion.div
+                    animate={{ scale: [1, 1.15, 1], opacity: [0.15, 0.3, 0.15] }}
+                    transition={{
+                      duration: 2,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    className="absolute inset-0 rounded-full bg-neutral-300"
+                  />
+                  <motion.div
+                    animate={{ scale: [1, 1.05, 1] }}
+                    transition={{
+                      duration: 1.6,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    className="relative flex h-20 w-20 items-center justify-center rounded-full border border-neutral-200 bg-white"
+                  >
+                    {logos[0]?.preview && (
+                      <img
+                        src={logos[0].preview}
+                        alt=""
+                        className="h-12 w-12 object-contain"
+                      />
+                    )}
+                  </motion.div>
+                </div>
+
+                <div>
+                  <p className="font-serif text-lg">Analizando tu logo…</p>
+                  <p className="mt-1 text-xs text-neutral-500">
+                    Extrayendo colores y elementos
+                  </p>
+                </div>
+
+                <div className="flex gap-1.5">
+                  {[0, 1, 2].map((i) => (
+                    <motion.div
+                      key={i}
+                      animate={{ opacity: [0.25, 1, 0.25] }}
+                      transition={{
+                        duration: 1.2,
+                        repeat: Infinity,
+                        delay: i * 0.2,
+                      }}
+                      className="h-1.5 w-1.5 rounded-full bg-black"
+                    />
+                  ))}
+                </div>
               </div>
             </motion.div>
           )}
@@ -356,67 +444,78 @@ export default function HomePage() {
               {...fade}
               className="flex flex-1 flex-col"
             >
-              {/* ========== PALETA DE COLORES ========== */}
-              <div className="mb-6">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-                    Paleta de colores
-                  </span>
-                  <button
-                    onClick={() => setEditingPalette((v) => !v)}
-                    className="text-xs text-neutral-500 underline-offset-2 transition-colors hover:text-black hover:underline"
+              {/* PALETA — solo visible y editable en Paso 1 */}
+              <AnimatePresence>
+                {step === 1 && (
+                  <motion.div
+                    key="palette"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="mb-6 overflow-hidden"
                   >
-                    {editingPalette ? 'Listo' : 'Editar'}
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {palette.map((color, index) => (
-                    <div key={index} className="relative">
-                      <label
-                        className={`block h-10 w-10 rounded-full ring-1 ring-black/10 transition-transform ${
-                          editingPalette
-                            ? 'cursor-pointer hover:scale-105'
-                            : 'cursor-default'
-                        }`}
-                        style={{ backgroundColor: color }}
-                        aria-label={`Color ${index + 1}`}
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                        Paleta de colores
+                      </span>
+                      <button
+                        onClick={() => setEditingPalette((v) => !v)}
+                        className="text-xs text-neutral-500 underline-offset-2 transition-colors hover:text-black hover:underline"
                       >
-                        <input
-                          type="color"
-                          value={color}
-                          onChange={(e) => updateColor(index, e.target.value)}
-                          disabled={!editingPalette}
-                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
-                        />
-                      </label>
-                      {editingPalette && palette.length > 1 && (
+                        {editingPalette ? 'Listo' : 'Editar'}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {palette.map((color, index) => (
+                        <div key={index} className="relative">
+                          <label
+                            className={`block h-10 w-10 rounded-full ring-1 ring-black/20 transition-transform ${
+                              editingPalette
+                                ? 'cursor-pointer hover:scale-105'
+                                : 'cursor-default'
+                            }`}
+                            style={{ backgroundColor: color }}
+                            aria-label={`Color ${index + 1}`}
+                          >
+                            <input
+                              type="color"
+                              value={color}
+                              onChange={(e) =>
+                                updateColor(index, e.target.value)
+                              }
+                              disabled={!editingPalette}
+                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                            />
+                          </label>
+                          {editingPalette && palette.length > 1 && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeColor(index);
+                              }}
+                              className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black text-[10px] leading-none text-white shadow-sm transition-colors hover:bg-neutral-700"
+                              aria-label="Eliminar color"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {editingPalette && palette.length < MAX_PALETTE && (
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeColor(index);
-                          }}
-                          className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black text-[10px] leading-none text-white shadow-sm transition-colors hover:bg-neutral-700"
-                          aria-label="Eliminar color"
+                          onClick={addColor}
+                          className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-neutral-300 text-neutral-400 transition-colors hover:border-black hover:text-black"
+                          aria-label="Agregar color"
                         >
-                          ×
+                          +
                         </button>
                       )}
                     </div>
-                  ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-                  {editingPalette && palette.length < MAX_PALETTE && (
-                    <button
-                      onClick={addColor}
-                      className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-neutral-300 text-neutral-400 transition-colors hover:border-black hover:text-black"
-                      aria-label="Agregar color"
-                    >
-                      +
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* ========== STEP INDICATOR ========== */}
+              {/* STEP INDICATOR */}
               <div className="mb-8 flex items-center gap-3">
                 {[1, 2, 3].map((n) => (
                   <div key={n} className="flex items-center gap-3">
@@ -675,6 +774,7 @@ export default function HomePage() {
                             ))}
                           </div>
                         </div>
+
                         <div className="border-t border-neutral-100 pt-4">
                           <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
                             Paleta ({palette.length})
@@ -683,12 +783,14 @@ export default function HomePage() {
                             {palette.map((c, i) => (
                               <div
                                 key={i}
-                                className="h-6 w-6 rounded-full ring-1 ring-black/10"
+                                className="h-6 w-6 rounded-full ring-1 ring-black/20"
                                 style={{ backgroundColor: c }}
+                                title={c}
                               />
                             ))}
                           </div>
                         </div>
+
                         <div className="border-t border-neutral-100 pt-4">
                           <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
                             Contexto
@@ -697,17 +799,33 @@ export default function HomePage() {
                             “{context}”
                           </p>
                         </div>
+
                         <div className="border-t border-neutral-100 pt-4">
-                          <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
-                            Imágenes
+                          <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
+                            Imágenes{' '}
+                            {!generateFromScratch &&
+                              `(${productImages.length})`}
                           </p>
-                          <p className="text-sm">
-                            {generateFromScratch
-                              ? 'Generar imagen desde cero con IA'
-                              : `${productImages.length} imagen${
-                                  productImages.length > 1 ? 'es' : ''
-                                } subida${productImages.length > 1 ? 's' : ''}`}
-                          </p>
+                          {generateFromScratch ? (
+                            <p className="text-sm">
+                              Generar imagen desde cero con IA
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {productImages.map((img) => (
+                                <div
+                                  key={img.id}
+                                  className="h-14 w-14 overflow-hidden rounded border border-neutral-100 bg-neutral-50"
+                                >
+                                  <img
+                                    src={img.preview}
+                                    alt={img.file.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -767,12 +885,7 @@ export default function HomePage() {
           {view === 'result' && resultImage && (
             <motion.div key="result" {...fade} className="flex flex-1 flex-col">
               <div className="mb-6 flex items-end justify-between">
-                <div>
-                  <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
-                    Resultado
-                  </p>
-                  <h2 className="font-serif text-2xl">Tu banner está listo</h2>
-                </div>
+                <h2 className="font-serif text-2xl">Tu banner está listo</h2>
                 <button
                   onClick={handleReset}
                   className="text-xs text-neutral-500 underline hover:text-black"
@@ -789,17 +902,107 @@ export default function HomePage() {
                 />
               </div>
 
+              {/* Copy sugerido */}
+              <div className="mt-4 rounded-lg border border-neutral-200 p-4">
+                <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
+                  Copy sugerido
+                </p>
+                <p className="font-serif text-base leading-relaxed">{copy}</p>
+              </div>
+
               <button
                 onClick={handleDownload}
-                className="mt-6 w-full rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800"
+                className="mt-4 w-full rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800"
               >
                 Descargar
               </button>
 
+              <button
+                onClick={() => setShareMenuOpen((v) => !v)}
+                style={{ backgroundColor: '#FBC8D6' }}
+                className="mt-3 w-full rounded-full py-4 text-sm font-medium text-black transition-opacity hover:opacity-90"
+              >
+                Compartir en redes sociales
+              </button>
+
+              <AnimatePresence>
+                {shareMenuOpen && (
+                  <motion.div
+                    key="share-menu"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-3 rounded-lg border border-neutral-200 bg-white p-4">
+                      <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
+                        Red social
+                      </p>
+                      <div className="mb-4 grid grid-cols-3 gap-2">
+                        {NETWORKS.map((n) => (
+                          <button
+                            key={n.id}
+                            onClick={() =>
+                              setSelectedNetwork((prev) =>
+                                prev === n.id ? null : n.id
+                              )
+                            }
+                            className={`rounded-lg border px-2 py-2 text-xs transition-colors ${
+                              selectedNetwork === n.id
+                                ? 'border-black bg-black text-white'
+                                : 'border-neutral-200 hover:border-black'
+                            }`}
+                          >
+                            {n.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
+                        Formato
+                      </p>
+                      <div className="mb-4 grid grid-cols-3 gap-2">
+                        {FORMATS.map((f) => (
+                          <button
+                            key={f.id}
+                            onClick={() =>
+                              setSelectedFormat((prev) =>
+                                prev === f.id ? null : f.id
+                              )
+                            }
+                            className={`rounded-lg border px-2 py-2 text-xs transition-colors ${
+                              selectedFormat === f.id
+                                ? 'border-black bg-black text-white'
+                                : 'border-neutral-200 hover:border-black'
+                            }`}
+                          >
+                            <span className="block">{f.label}</span>
+                            <span className="block text-[10px] opacity-60">
+                              {f.ratio}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        disabled={!selectedNetwork || !selectedFormat}
+                        onClick={() => {
+                          // Simulación de publicación
+                          setShareMenuOpen(false);
+                        }}
+                        className="w-full rounded-full bg-black py-3 text-xs font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        Publicar (simulado)
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               {/* FASE 2 · Barra de chat reservada */}
               <div
                 id="chat-bar-slot"
-                className="mt-8 hidden"
+                className="mt-6 hidden"
                 aria-hidden="true"
                 data-phase="2-pending"
               >
