@@ -1,7 +1,13 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
 
-import { useState, useRef, DragEvent, ChangeEvent } from 'react';
+import {
+  useState,
+  useRef,
+  useEffect,
+  DragEvent,
+  ChangeEvent,
+} from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 type View = 'onboarding' | 'dashboard' | 'loading' | 'result';
@@ -11,12 +17,18 @@ type UploadedImage = { id: string; file: File; preview: string };
 
 const MAX_CONTEXT_CHARS = 300;
 const MAX_FILE_MB = 5;
+const MAX_PALETTE = 6;
 
 const fade = {
   initial: { opacity: 0, y: 12 },
   animate: { opacity: 1, y: 0 },
   exit: { opacity: 0, y: -12 },
 };
+
+const randomHex = () =>
+  '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0');
+
+const generatePalette = (n = 3) => Array.from({ length: n }, randomHex);
 
 function buildBannerDataUrl({
   context,
@@ -88,6 +100,11 @@ export default function HomePage() {
   const [productImages, setProductImages] = useState<UploadedImage[]>([]);
   const [generateFromScratch, setGenerateFromScratch] = useState(false);
 
+  // Paleta de colores (simulada a partir del logo)
+  const [palette, setPalette] = useState<string[]>(() => generatePalette(3));
+  const [editingPalette, setEditingPalette] = useState(false);
+  const prevLogoCount = useRef(0);
+
   const [resultImage, setResultImage] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +114,27 @@ export default function HomePage() {
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const productInputRef = useRef<HTMLInputElement>(null);
+
+  // Regenerar paleta al subir el primer logo (simula "extraer del logo")
+  useEffect(() => {
+    if (prevLogoCount.current === 0 && logos.length > 0) {
+      setPalette(generatePalette(3));
+    }
+    prevLogoCount.current = logos.length;
+  }, [logos.length]);
+
+  const updateColor = (index: number, color: string) =>
+    setPalette((prev) => prev.map((c, i) => (i === index ? color : c)));
+
+  const removeColor = (index: number) => {
+    if (palette.length <= 1) return;
+    setPalette((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const addColor = () => {
+    if (palette.length >= MAX_PALETTE) return;
+    setPalette((prev) => [...prev, randomHex()]);
+  };
 
   const readFiles = (files: File[]): Promise<UploadedImage[]> =>
     Promise.all(
@@ -160,6 +198,8 @@ export default function HomePage() {
     setContext('');
     setProductImages([]);
     setGenerateFromScratch(false);
+    setPalette(generatePalette(3));
+    setEditingPalette(false);
     setResultImage(null);
     setError(null);
   };
@@ -177,7 +217,7 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-white text-black antialiased">
       <div className="mx-auto flex min-h-screen max-w-2xl flex-col px-6 py-6 sm:px-8">
-        {/* Header — sin borde inferior, separación reducida */}
+        {/* Header */}
         <header className="mb-6 flex items-center justify-between">
           {logoError ? (
             <span className="font-serif text-xl tracking-tight">
@@ -192,7 +232,7 @@ export default function HomePage() {
             />
           )}
           <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-            MVP · v0.3
+            MVP · v0.4
           </span>
         </header>
 
@@ -316,6 +356,67 @@ export default function HomePage() {
               {...fade}
               className="flex flex-1 flex-col"
             >
+              {/* ========== PALETA DE COLORES ========== */}
+              <div className="mb-6">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                    Paleta de colores
+                  </span>
+                  <button
+                    onClick={() => setEditingPalette((v) => !v)}
+                    className="text-xs text-neutral-500 underline-offset-2 transition-colors hover:text-black hover:underline"
+                  >
+                    {editingPalette ? 'Listo' : 'Editar'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {palette.map((color, index) => (
+                    <div key={index} className="relative">
+                      <label
+                        className={`block h-10 w-10 rounded-full ring-1 ring-black/10 transition-transform ${
+                          editingPalette
+                            ? 'cursor-pointer hover:scale-105'
+                            : 'cursor-default'
+                        }`}
+                        style={{ backgroundColor: color }}
+                        aria-label={`Color ${index + 1}`}
+                      >
+                        <input
+                          type="color"
+                          value={color}
+                          onChange={(e) => updateColor(index, e.target.value)}
+                          disabled={!editingPalette}
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                        />
+                      </label>
+                      {editingPalette && palette.length > 1 && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeColor(index);
+                          }}
+                          className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black text-[10px] leading-none text-white shadow-sm transition-colors hover:bg-neutral-700"
+                          aria-label="Eliminar color"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+
+                  {editingPalette && palette.length < MAX_PALETTE && (
+                    <button
+                      onClick={addColor}
+                      className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-neutral-300 text-neutral-400 transition-colors hover:border-black hover:text-black"
+                      aria-label="Agregar color"
+                    >
+                      +
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* ========== STEP INDICATOR ========== */}
               <div className="mb-8 flex items-center gap-3">
                 {[1, 2, 3].map((n) => (
                   <div key={n} className="flex items-center gap-3">
@@ -575,6 +676,20 @@ export default function HomePage() {
                           </div>
                         </div>
                         <div className="border-t border-neutral-100 pt-4">
+                          <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
+                            Paleta ({palette.length})
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {palette.map((c, i) => (
+                              <div
+                                key={i}
+                                className="h-6 w-6 rounded-full ring-1 ring-black/10"
+                                style={{ backgroundColor: c }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <div className="border-t border-neutral-100 pt-4">
                           <p className="mb-1 text-[10px] uppercase tracking-widest text-neutral-400">
                             Contexto
                           </p>
@@ -681,12 +796,7 @@ export default function HomePage() {
                 Descargar
               </button>
 
-              {/*
-                ┌──────────────────────────────────────────────────────┐
-                │  FASE 2 · Barra de chat "¿Qué quieres cambiar?"      │
-                │  Punto de anclaje reservado.                         │
-                └──────────────────────────────────────────────────────┘
-              */}
+              {/* FASE 2 · Barra de chat reservada */}
               <div
                 id="chat-bar-slot"
                 className="mt-8 hidden"
@@ -699,7 +809,7 @@ export default function HomePage() {
           )}
         </AnimatePresence>
 
-        {/* Footer — Rio Bravo Labs */}
+        {/* Footer */}
         <footer className="mt-6 flex justify-between border-t border-neutral-100 pt-6 text-xs text-neutral-400">
           <span>© {new Date().getFullYear()} Rio Bravo Labs</span>
           <span>Hecho para microempresarios</span>
