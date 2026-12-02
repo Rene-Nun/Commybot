@@ -296,25 +296,17 @@ export default function HomePage() {
             />
           )}
                               <div className="relative">
-            <button
+                        <button
               onClick={() => {
                 setShowProfileHint(false);
                 setProfileOpen((v) => !v);
               }}
-              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-neutral-200 bg-neutral-50 text-sm font-medium"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-black text-sm font-medium text-white"
               aria-label="Perfil"
             >
-              {user?.imageUrl ? (
-                <img
-                  src={user.imageUrl}
-                  alt="Perfil"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                (user?.firstName?.charAt(0) ||
-                  user?.primaryEmailAddress?.emailAddress?.charAt(0) ||
-                  'U')
-              )}
+              {user?.firstName?.charAt(0) ||
+                user?.primaryEmailAddress?.emailAddress?.charAt(0) ||
+                'U'}
             </button>
 
             {showProfileHint && (
@@ -691,7 +683,7 @@ export default function HomePage() {
                   {step === 1 && (
                     <motion.div key="d1" {...fade}>
                       <h2 className="mb-2 font-serif text-3xl">
-                        Contexto de la promoción
+                                                Nueva publicación
                       </h2>
                       <p className="mb-8 text-sm text-neutral-500">
                         Cuéntanos qué quieres comunicar. Máximo{' '}
