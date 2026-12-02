@@ -79,8 +79,11 @@ export default function HomePage() {
   // Paleta + Giro (extraídos simuladamente del logo)
   const [palette, setPalette] = useState<string[]>([...DEFAULT_PALETTE]);
   const [editingPalette, setEditingPalette] = useState(false);
-  const [giro, setGiro] = useState<string>(DEFAULT_GIRO);
+    const [giro, setGiro] = useState<string>(DEFAULT_GIRO);
   const [editingGiro, setEditingGiro] = useState(false);
+  const [toneOfVoice, setToneOfVoice] = useState<string | null>(null);
+  const [fontFamily, setFontFamily] = useState<string | null>(null);
+  const [extractError, setExtractError] = useState<string | null>(null);
 
   const [resultImage, setResultImage] = useState<string | null>(null);
   const [resultImageError, setResultImageError] = useState(false);
@@ -115,7 +118,9 @@ export default function HomePage() {
         if (Array.isArray(b.palette) && b.palette.length > 0) {
           setPalette(b.palette);
         }
-        if (b.giro) setGiro(b.giro);
+                if (b.giro) setGiro(b.giro);
+        if (b.tone_of_voice) setToneOfVoice(b.tone_of_voice);
+        if (b.font_family) setFontFamily(b.font_family);
                 const savedLogos: string[] =
           Array.isArray(b.logos) && b.logos.length > 0
             ? b.logos
@@ -141,18 +146,24 @@ export default function HomePage() {
     loadBrand();
   }, []);
 
-  // Guarda la marca en la base de datos
-  const saveBrand = async () => {
+    // Guarda la marca en la base de datos
+  const saveBrand = async (data?: {
+    logos?: string[];
+    palette?: string[];
+    giro?: string;
+    tone_of_voice?: string | null;
+    font_family?: string | null;
+  }) => {
     try {
       await fetch('/api/brand', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          logos: logos.map((l) => l.preview),
-          palette,
-          giro,
-          tone_of_voice: null,
-          font_family: null,
+          logos: data?.logos ?? logos.map((l) => l.preview),
+          palette: data?.palette ?? palette,
+          giro: data?.giro ?? giro,
+          tone_of_voice: data?.tone_of_voice ?? toneOfVoice,
+          font_family: data?.font_family ?? fontFamily,
         }),
       });
     } catch {
@@ -217,16 +228,52 @@ export default function HomePage() {
     setProductImages((prev) => [...prev, ...newImages]);
   };
 
-      const handleOnboardingContinue = () => {
-    saveBrand();
+        const handleOnboardingContinue = async () => {
+    setView('extracting');
     if (!localStorage.getItem('commy_profile_hint_seen')) {
       setShowProfileHint(true);
       localStorage.setItem('commy_profile_hint_seen', '1');
     }
-    setView('extracting');
-    setTimeout(() => {
-      setView('dashboard');
-    }, EXTRACTING_DURATION);
+
+    let nextPalette = [...DEFAULT_PALETTE];
+    let nextGiro = DEFAULT_GIRO;
+    let nextTone: string | null = null;
+    let nextFont: string | null = null;
+
+    try {
+      const res = await fetch('/api/extract-brand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logo: logos[0]?.preview }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (Array.isArray(data.palette) && data.palette.length > 0) {
+          nextPalette = data.palette.slice(0, MAX_PALETTE);
+        }
+        if (data.giro) nextGiro = data.giro;
+        if (data.tone_of_voice) nextTone = data.tone_of_voice;
+        if (data.font_family) nextFont = data.font_family;
+        setExtractError(null);
+      } else {
+        setExtractError(data.error || 'No se pudo analizar el logo.');
+      }
+    } catch {
+      setExtractError('No se pudo analizar el logo. Revisa tu conexión.');
+    }
+
+    setPalette(nextPalette);
+    setGiro(nextGiro);
+    setToneOfVoice(nextTone);
+    setFontFamily(nextFont);
+    saveBrand({
+      palette: nextPalette,
+      giro: nextGiro,
+      tone_of_voice: nextTone,
+      font_family: nextFont,
+    });
+    setView('dashboard');
+    setStep(1);
   };
 
   const handleGenerate = () => {
@@ -534,11 +581,17 @@ export default function HomePage() {
 
           {/* ==================== DASHBOARD ==================== */}
           {view === 'dashboard' && (
-            <motion.div
+                        <motion.div
               key="dashboard"
               {...fade}
               className="flex flex-1 flex-col"
             >
+              {extractError && (
+                <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+                  {extractError}
+                </p>
+              )}
+
               {/* PALETA + GIRO — solo en Paso 1 */}
                             <AnimatePresence>
                 {step === 1 && showExtracted && (
