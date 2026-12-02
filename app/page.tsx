@@ -134,7 +134,6 @@ export default function HomePage() {
           setStep(1);
           setShowExtracted(false);
         }
-        }
       } catch {
         // sin conexión: seguimos sin marca cargada
       }
