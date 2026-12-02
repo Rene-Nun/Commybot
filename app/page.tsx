@@ -87,7 +87,8 @@ export default function HomePage() {
 
   const [resultImage, setResultImage] = useState<string | null>(null);
   const [resultImageError, setResultImageError] = useState(false);
-  const [copy, setCopy] = useState<string>('');
+    const [copy, setCopy] = useState<string>('');
+  const [copyVariants, setCopyVariants] = useState<string[]>([]);
 
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const [selectedNetwork, setSelectedNetwork] = useState<string | null>(null);
@@ -287,14 +288,32 @@ export default function HomePage() {
     setStep(1);
   };
 
-  const handleGenerate = () => {
+    const handleGenerate = async () => {
     setView('loading');
-    setTimeout(() => {
-      setResultImage(RESULT_IMAGE_PATH);
-      setResultImageError(false);
-      setCopy(generateCopy(context || 'tu promoción'));
-      setView('result');
-    }, LOADING_DURATION);
+    const fallback = ['siempre es buen momento para un snack express😎'];
+    let variants = fallback;
+    try {
+      const res = await fetch('/api/generate-copy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          context: context || 'tu promoción',
+          giro,
+          tone_of_voice: toneOfVoice,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.variants) && data.variants.length > 0) {
+        variants = data.variants;
+      }
+    } catch {
+      // si falla, dejamos el copy de respaldo
+    }
+    setCopyVariants(variants);
+    setCopy(variants[0]);
+    setResultImage(RESULT_IMAGE_PATH);
+    setResultImageError(false);
+    setView('result');
   };
 
   const handleReset = () => {
@@ -1125,11 +1144,18 @@ export default function HomePage() {
               </div>
 
               {/* Copy sugerido */}
-              <div className="mt-4 rounded-lg border border-neutral-200 p-4">
+                            <div className="mt-4 rounded-lg border border-neutral-200 p-4">
                 <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
                   Copy sugerido
                 </p>
-                <p className="font-serif text-base leading-relaxed">{copy}</p>
+                <div className="space-y-3">
+                  {copyVariants.map((v, i) => (
+                    <p key={i} className="font-serif text-base leading-relaxed">
+                      <span className="mr-1 text-neutral-400">{i + 1}.</span>
+                      {v}
+                    </p>
+                  ))}
+                </div>
               </div>
 
               <button
