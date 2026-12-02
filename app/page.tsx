@@ -341,30 +341,9 @@ export default function HomePage() {
       finalImage = RESULT_IMAGE_PATH;
     }
 
-        // 3) Componer el texto sobre la imagen (banner final)
-    let finalBanner = finalImage;
-    if (finalImage) {
-      try {
-        const res = await fetch('/api/compose-banner', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            image: finalImage,
-            headline: context || 'Tu promoción',
-          }),
-        });
-        const data = await res.json();
-        if (res.ok && data.image) {
-          finalBanner = data.image;
-        }
-      } catch {
-        // si falla, dejamos la imagen sin texto
-      }
-    }
-
-    setCopyVariants(variants);
+            setCopyVariants(variants);
     setCopy(variants[0]);
-    setResultImage(finalBanner);
+    setResultImage(finalImage);
     setView('result');
   };
 
