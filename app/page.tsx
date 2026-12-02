@@ -274,7 +274,7 @@ export default function HomePage() {
               onError={() => setLogoError(true)}
             />
           )}
-          <          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3">
             {user && (
               <span className="max-w-[120px] truncate text-[10px] text-neutral-500">
                 {user.primaryEmailAddress?.emailAddress}
