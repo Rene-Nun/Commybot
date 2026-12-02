@@ -9,7 +9,7 @@ const MODEL = 'qwen-image-3.0';
 
 const ratelimit = new Ratelimit({
   redis: Redis.fromEnv(),
-  limiter: Ratelimit.slidingWindow(10, '1 h'),
+  limiter: Ratelimit.slidingWindow(3, '1 h'),
 });
 
 export async function POST(req: Request) {
