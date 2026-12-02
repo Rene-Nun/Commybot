@@ -5,7 +5,7 @@ import { useState, useRef, useEffect, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUser, SignOutButton } from '@clerk/nextjs';
 
-type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result' | 'brandkit';
+type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result' | 'brandkit' | 'designs';
 type Step = 1 | 2 | 3;
 
 type UploadedImage = { id: string; file: File; preview: string };
@@ -83,7 +83,9 @@ export default function HomePage() {
   const [editingGiro, setEditingGiro] = useState(false);
   const [toneOfVoice, setToneOfVoice] = useState<string | null>(null);
   const [fontFamily, setFontFamily] = useState<string | null>(null);
-  const [extractError, setExtractError] = useState<string | null>(null);
+    const [extractError, setExtractError] = useState<string | null>(null);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [designs, setDesigns] = useState<{ id: string; image_url: string; copy: string[]; created_at: string }[]>([]);
 
   const [resultImage, setResultImage] = useState<string | null>(null);
   const [resultImageError, setResultImageError] = useState(false);
@@ -108,7 +110,7 @@ export default function HomePage() {
     const [showExtracted, setShowExtracted] = useState(true);
   const [extractingIndex, setExtractingIndex] = useState(0);
 
-  // Rota los logos mientras se analizan
+    // Rota los logos mientras se analizan
   useEffect(() => {
     if (view !== 'extracting') return;
     setExtractingIndex(0);
@@ -117,6 +119,51 @@ export default function HomePage() {
     }, 1200);
     return () => clearInterval(interval);
   }, [view, logos.length]);
+
+  // Carga los diseños guardados al abrir "Mis diseños"
+  useEffect(() => {
+    if (view !== 'designs') return;
+    const loadDesigns = async () => {
+      try {
+        const res = await fetch('/api/designs');
+        if (res.ok) {
+          const data = await res.json();
+          setDesigns(data.designs || []);
+        }
+      } catch {
+        // sin diseños
+      }
+    };
+    loadDesigns();
+  }, [view]);
+
+  // Copia un texto al portapapeles
+  const copyToClipboard = async (text: string, index: number) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIndex(index);
+      setTimeout(() => setCopiedIndex(null), 1500);
+    } catch {
+      // portapapeles no disponible
+    }
+  };
+
+  // Crea un nuevo diseño manteniendo la marca
+  const handleNewDesign = () => {
+    setContext('');
+    setProductImages([]);
+    setGenerateFromScratch(false);
+    setResultImage(null);
+    setResultImageError(false);
+    setCopy('');
+    setCopyVariants([]);
+    setShareMenuOpen(false);
+    setSelectedNetwork(null);
+    setSelectedFormat(null);
+    setError(null);
+    setView('dashboard');
+    setStep(1);
+  };
 
   // Carga la marca guardada al abrir la app
   useEffect(() => {
@@ -341,10 +388,21 @@ export default function HomePage() {
       finalImage = RESULT_IMAGE_PATH;
     }
 
-            setCopyVariants(variants);
+                setCopyVariants(variants);
     setCopy(variants[0]);
     setResultImage(finalImage);
     setView('result');
+
+    // Guardar el diseño en el historial
+    if (finalImage) {
+      fetch('/api/designs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: finalImage, copy: variants }),
+      }).catch(() => {
+        // si falla el guardado, no bloqueamos nada
+      });
+    }
   };
 
   const handleReset = () => {
@@ -441,14 +499,23 @@ export default function HomePage() {
                     {user?.primaryEmailAddress?.emailAddress}
                   </p>
                 </div>
-                <button
+                                <button
                   onClick={() => {
                     setProfileOpen(false);
                     setView('brandkit');
                   }}
                   className="mt-1 w-full rounded-md px-3 py-2 text-left text-sm text-neutral-700 hover:bg-neutral-100"
                 >
-                  Mi BrandKit
+                  Mi marca
+                </button>
+                <button
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setView('designs');
+                  }}
+                  className="w-full rounded-md px-3 py-2 text-left text-sm text-neutral-700 hover:bg-neutral-100"
+                >
+                  Mis diseños
                 </button>
                 <div className="mt-1 border-t border-neutral-100 pt-1">
                   <SignOutButton>
@@ -1146,14 +1213,8 @@ export default function HomePage() {
           {/* ==================== RESULT ==================== */}
           {view === 'result' && resultImage && (
             <motion.div key="result" {...fade} className="flex flex-1 flex-col">
-              <div className="mb-6 flex items-end justify-between">
+                            <div className="mb-6">
                 <h2 className="font-serif text-2xl">Tu banner está listo</h2>
-                <button
-                  onClick={handleReset}
-                  className="text-xs text-neutral-500 underline hover:text-black"
-                >
-                  Empezar de nuevo
-                </button>
               </div>
 
               <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
@@ -1171,35 +1232,59 @@ export default function HomePage() {
                 )}
               </div>
 
+                            {/* Acciones del banner */}
+              <div className="mt-4 flex items-stretch gap-3">
+                <button
+                  onClick={handleDownload}
+                  className="flex-1 rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800"
+                >
+                  Descargar
+                </button>
+                <button
+                  onClick={() => setShareMenuOpen((v) => !v)}
+                  style={{ backgroundColor: '#FBC8D6' }}
+                  className="flex w-14 items-center justify-center rounded-full text-black transition-opacity hover:opacity-90"
+                  aria-label="Compartir"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                  </svg>
+                </button>
+              </div>
+
+              <button
+                onClick={handleNewDesign}
+                className="mt-3 w-full rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800"
+              >
+                Nuevo diseño
+              </button>
+
               {/* Copy sugerido */}
-                            <div className="mt-4 rounded-lg border border-neutral-200 p-4">
-                <p className="mb-2 text-[10px] uppercase tracking-widest text-neutral-400">
+              <div className="mt-6 rounded-lg border border-neutral-200 p-4">
+                <p className="mb-3 text-[10px] uppercase tracking-widest text-neutral-400">
                   Copy sugerido
                 </p>
                 <div className="space-y-3">
                   {copyVariants.map((v, i) => (
-                    <p key={i} className="font-serif text-base leading-relaxed">
-                      <span className="mr-1 text-neutral-400">{i + 1}.</span>
-                      {v}
-                    </p>
+                    <div key={i} className="flex items-start gap-2">
+                      <p className="flex-1 font-serif text-base leading-relaxed">
+                        <span className="mr-1 text-neutral-400">{i + 1}.</span>
+                        {v}
+                      </p>
+                      <button
+                        onClick={() => copyToClipboard(v, i)}
+                        className="shrink-0 rounded-full border border-neutral-300 px-3 py-1 text-xs text-neutral-600 transition-colors hover:border-black hover:text-black"
+                      >
+                        {copiedIndex === i ? '¡Copiado!' : 'Copiar'}
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>
-
-              <button
-                onClick={handleDownload}
-                className="mt-4 w-full rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800"
-              >
-                Descargar
-              </button>
-
-              <button
-                onClick={() => setShareMenuOpen((v) => !v)}
-                style={{ backgroundColor: '#FBC8D6' }}
-                className="mt-3 w-full rounded-full py-4 text-sm font-medium text-black transition-opacity hover:opacity-90"
-              >
-                Compartir en redes sociales
-              </button>
 
               <AnimatePresence>
                 {shareMenuOpen && (
@@ -1289,7 +1374,7 @@ export default function HomePage() {
                   {view === 'brandkit' && (
             <motion.div key="brandkit" {...fade} className="flex flex-1 flex-col">
               <div className="mb-6 flex items-center justify-between">
-                <h2 className="font-serif text-3xl">Mi BrandKit</h2>
+                                <h2 className="font-serif text-3xl">Mi marca</h2>
                 <button
                   onClick={() => setView(logos.length === 0 ? 'onboarding' : 'dashboard')}
                   className="text-xs text-neutral-500 underline hover:text-black"
@@ -1427,6 +1512,42 @@ export default function HomePage() {
                   Guardar cambios
                 </button>
               </div>
+            </motion.div>
+          )}
+
+                  {view === 'designs' && (
+            <motion.div key="designs" {...fade} className="flex flex-1 flex-col">
+              <div className="mb-6 flex items-center justify-between">
+                <h2 className="font-serif text-3xl">Mis diseños</h2>
+                <button
+                  onClick={() => setView('dashboard')}
+                  className="text-xs text-neutral-500 underline hover:text-black"
+                >
+                  Volver
+                </button>
+              </div>
+
+              {designs.length === 0 ? (
+                <p className="text-sm text-neutral-500">Aún no tienes diseños guardados.</p>
+              ) : (
+                <div className="grid grid-cols-2 gap-4">
+                  {designs.map((d) => (
+                    <a
+                      key={d.id}
+                      href={d.image_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50"
+                    >
+                      <img
+                        src={d.image_url}
+                        alt="Diseño"
+                        className="aspect-square w-full object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              )}
             </motion.div>
           )}
 
