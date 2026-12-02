@@ -98,7 +98,9 @@ export default function HomePage() {
     const logoInputRef = useRef<HTMLInputElement>(null);
   const productInputRef = useRef<HTMLInputElement>(null);
 
-  const { user } = useUser();
+    const { user } = useUser();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [showProfileHint, setShowProfileHint] = useState(false);
 
   // Carga la marca guardada al abrir la app
   useEffect(() => {
@@ -213,8 +215,12 @@ export default function HomePage() {
     setProductImages((prev) => [...prev, ...newImages]);
   };
 
-    const handleOnboardingContinue = () => {
+      const handleOnboardingContinue = () => {
     saveBrand();
+    if (!localStorage.getItem('commy_profile_hint_seen')) {
+      setShowProfileHint(true);
+      localStorage.setItem('commy_profile_hint_seen', '1');
+    }
     setView('extracting');
     setTimeout(() => {
       setView('dashboard');
@@ -286,26 +292,71 @@ export default function HomePage() {
               onError={() => setLogoError(true)}
             />
           )}
-                    <div className="flex items-center gap-3">
+                              <div className="relative">
             <button
-              onClick={() => setView('brandkit')}
-              className="text-[10px] uppercase tracking-[0.2em] text-neutral-500 underline"
+              onClick={() => {
+                setShowProfileHint(false);
+                setProfileOpen((v) => !v);
+              }}
+              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-neutral-200 bg-neutral-50 text-sm font-medium"
+              aria-label="Perfil"
             >
-              Mi BrandKit
+              {user?.imageUrl ? (
+                <img
+                  src={user.imageUrl}
+                  alt="Perfil"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                (user?.firstName?.charAt(0) ||
+                  user?.primaryEmailAddress?.emailAddress?.charAt(0) ||
+                  'U')
+              )}
             </button>
-            {user && (
-              <span className="max-w-[120px] truncate text-[10px] text-neutral-500">
-                {user.primaryEmailAddress?.emailAddress}
-              </span>
+
+            {showProfileHint && (
+              <div className="absolute right-0 top-11 z-20 w-64 rounded-lg border border-black bg-white p-3 text-xs shadow-lg">
+                <p className="font-medium text-black">Tu marca quedó guardada 👋</p>
+                <p className="mt-1 leading-relaxed text-neutral-600">
+                  Aquí puedes ver y editar tus logos, colores y giro cuando quieras.
+                </p>
+                <button
+                  onClick={() => setShowProfileHint(false)}
+                  className="mt-2 rounded-full bg-black px-3 py-1.5 text-[10px] font-medium text-white"
+                >
+                  Entendido
+                </button>
+              </div>
             )}
-            <SignOutButton>
-              <button className="text-[10px] uppercase tracking-[0.2em] text-neutral-500 underline">
-                Salir
-              </button>
-            </SignOutButton>
-            <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-              MVP · v0.6
-            </span>
+
+            {profileOpen && (
+              <div className="absolute right-0 top-11 z-10 w-56 rounded-lg border border-neutral-200 bg-white p-2 shadow-lg">
+                <div className="border-b border-neutral-100 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                    Perfil
+                  </p>
+                  <p className="truncate text-sm text-neutral-700">
+                    {user?.primaryEmailAddress?.emailAddress}
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setView('brandkit');
+                  }}
+                  className="mt-1 w-full rounded-md px-3 py-2 text-left text-sm text-neutral-700 hover:bg-neutral-100"
+                >
+                  Mi BrandKit
+                </button>
+                <div className="mt-1 border-t border-neutral-100 pt-1">
+                  <SignOutButton>
+                    <button className="w-full rounded-md px-3 py-2 text-left text-sm text-neutral-700 hover:bg-neutral-100">
+                      Cerrar sesión
+                    </button>
+                  </SignOutButton>
+                </div>
+              </div>
+            )}
           </div>
         </header>
 
@@ -1266,9 +1317,14 @@ export default function HomePage() {
         </AnimatePresence>
 
         {/* Footer */}
-        <footer className="mt-6 flex justify-between border-t border-neutral-100 pt-6 text-xs text-neutral-400">
-          <span>© {new Date().getFullYear()} Rio Bravo Labs</span>
-          <span>Hecho para microempresarios</span>
+                <footer className="mt-6 border-t border-neutral-100 pt-6 text-xs text-neutral-400">
+          <div className="flex justify-between">
+            <span>© {new Date().getFullYear()} Rio Bravo Labs</span>
+            <span>Hecho para microempresarios</span>
+          </div>
+          <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+            MVP · v0.6
+          </p>
         </footer>
       </div>
     </main>
