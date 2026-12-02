@@ -313,34 +313,32 @@ export default function HomePage() {
       // copy de respaldo
     }
 
-    // 2) Definir la imagen
+        // 2) Generar la imagen (desde cero o con las fotos del producto)
     let finalImage: string | null = null;
-    if (!generateFromScratch && productImages.length > 0) {
-      // usamos la foto real del producto
-      finalImage = productImages[0].preview;
-    } else {
-      // generamos desde cero con Qwen-Image
-      try {
-        const res = await fetch('/api/generate-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            context: context || 'tu promoción',
-            giro,
-            palette,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok && data.image) {
-          finalImage = data.image;
-        } else {
-          setResultImageError(true);
-          finalImage = RESULT_IMAGE_PATH;
-        }
-      } catch {
+    try {
+      const imagesToSend = generateFromScratch
+        ? []
+        : productImages.slice(0, 3).map((p) => p.preview);
+      const res = await fetch('/api/generate-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          context: context || 'tu promoción',
+          giro,
+          palette,
+          images: imagesToSend,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.image) {
+        finalImage = data.image;
+      } else {
         setResultImageError(true);
         finalImage = RESULT_IMAGE_PATH;
       }
+    } catch {
+      setResultImageError(true);
+      finalImage = RESULT_IMAGE_PATH;
     }
 
     setCopyVariants(variants);
