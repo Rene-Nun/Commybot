@@ -6,14 +6,23 @@ const MODEL = 'qwen3-vl-plus';
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const logo: string = body.logo;
+        const body = await req.json();
+    const logos: string[] = Array.isArray(body.logos)
+      ? body.logos
+      : body.logo
+      ? [body.logo]
+      : [];
 
-    if (!logo || !logo.startsWith('data:image/')) {
-      return NextResponse.json({ error: 'Falta el logo o el formato no es válido' }, { status: 400 });
+    if (logos.length === 0) {
+      return NextResponse.json({ error: 'Falta el logo' }, { status: 400 });
+    }
+    for (const l of logos) {
+      if (typeof l !== 'string' || !l.startsWith('data:image/')) {
+        return NextResponse.json({ error: 'Un logo tiene formato no válido' }, { status: 400 });
+      }
     }
 
-    const prompt = `Eres un asistente de branding. Analiza el logo de la imagen y devuelve SOLO un JSON válido, sin texto adicional, con esta estructura exacta:
+        const prompt = `Eres un asistente de branding. Analiza los logos de las imágenes y devuelve SOLO un JSON válido, sin texto adicional, con esta estructura exacta:
 {
   "palette": ["#RRGGBB", "#RRGGBB", ...],
   "giro": "texto en español",
@@ -22,20 +31,22 @@ export async function POST(req: Request) {
 }
 
 Instrucciones:
-- "palette": entre 3 y 6 colores hex de los más representativos del logo, del más al menos dominante, en mayúsculas.
+- "palette": entre 3 y 6 colores hex de los más representativos de TODOS los logos combinados, del más al menos dominante, en mayúsculas.
 - "giro": el tipo de negocio en español. Usa una de estas si aplica: Supermercado, Restaurante, Cafetería, Panadería, Tienda de ropa, Ferretería, Farmacia, Papelería, Florería, Barbería, Salón de belleza, Gimnasio. Si no estás seguro, usa "Otro".
 - "tone_of_voice": el tono de la marca en español, de 2 a 4 palabras (ejemplos: "cercano y familiar", "moderno y juvenil", "serio y profesional").
 - "font_family": el nombre exacto de una fuente de Google Fonts que mejor combine con la tipografía del logo (ejemplos: "Poppins", "Montserrat", "Playfair Display", "Roboto").`;
+
+        const content = [
+      { type: 'text', text: prompt },
+      ...logos.map((l) => ({ type: 'image_url', image_url: { url: l } })),
+    ];
 
     const requestBody = {
       model: MODEL,
       messages: [
         {
           role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: logo } },
-          ],
+          content,
         },
       ],
       temperature: 0.2,
