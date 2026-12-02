@@ -104,7 +104,18 @@ export default function HomePage() {
     const { user } = useUser();
   const [profileOpen, setProfileOpen] = useState(false);
     const [showProfileHint, setShowProfileHint] = useState(false);
-  const [showExtracted, setShowExtracted] = useState(true);
+    const [showExtracted, setShowExtracted] = useState(true);
+  const [extractingIndex, setExtractingIndex] = useState(0);
+
+  // Rota los logos mientras se analizan
+  useEffect(() => {
+    if (view !== 'extracting') return;
+    setExtractingIndex(0);
+    const interval = setInterval(() => {
+      setExtractingIndex((i) => (i + 1) % Math.max(logos.length, 1));
+    }, 1200);
+    return () => clearInterval(interval);
+  }, [view, logos.length]);
 
   // Carga la marca guardada al abrir la app
   useEffect(() => {
@@ -244,7 +255,7 @@ export default function HomePage() {
       const res = await fetch('/api/extract-brand', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ logo: logos[0]?.preview }),
+                body: JSON.stringify({ logos: logos.map((l) => l.preview) }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -544,9 +555,13 @@ export default function HomePage() {
                     }}
                     className="relative flex h-20 w-20 items-center justify-center rounded-full border border-neutral-200 bg-white"
                   >
-                    {logos[0]?.preview && (
-                      <img
-                        src={logos[0].preview}
+                                        {logos.length > 0 && (
+                      <motion.img
+                        key={extractingIndex}
+                        initial={{ opacity: 0, scale: 0.9 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ duration: 0.3 }}
+                        src={logos[extractingIndex % logos.length].preview}
                         alt=""
                         className="h-12 w-12 object-contain"
                       />
