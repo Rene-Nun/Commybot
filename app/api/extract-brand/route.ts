@@ -12,7 +12,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Falta el logo o el formato no es válido' }, { status: 400 });
     }
 
-    const match = logo.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.*)$/s);
+        const match = logo.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/);
     if (!match) {
       return NextResponse.json({ error: 'No se pudo leer la imagen' }, { status: 400 });
     }
