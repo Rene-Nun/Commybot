@@ -100,7 +100,8 @@ export default function HomePage() {
 
     const { user } = useUser();
   const [profileOpen, setProfileOpen] = useState(false);
-  const [showProfileHint, setShowProfileHint] = useState(false);
+    const [showProfileHint, setShowProfileHint] = useState(false);
+  const [showExtracted, setShowExtracted] = useState(true);
 
   // Carga la marca guardada al abrir la app
   useEffect(() => {
@@ -131,6 +132,8 @@ export default function HomePage() {
           );
           setView('dashboard');
           setStep(1);
+          setShowExtracted(false);
+        }
         }
       } catch {
         // sin conexión: seguimos sin marca cargada
@@ -546,8 +549,8 @@ export default function HomePage() {
               className="flex flex-1 flex-col"
             >
               {/* PALETA + GIRO — solo en Paso 1 */}
-              <AnimatePresence>
-                {step === 1 && (
+                            <AnimatePresence>
+                {step === 1 && showExtracted && (
                   <motion.div
                     key="extracted"
                     initial={{ opacity: 0, height: 0 }}
