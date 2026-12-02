@@ -288,8 +288,11 @@ export default function HomePage() {
     setStep(1);
   };
 
-    const handleGenerate = async () => {
+      const handleGenerate = async () => {
     setView('loading');
+    setResultImageError(false);
+
+    // 1) Generar copy
     const fallback = ['siempre es buen momento para un snack express😎'];
     let variants = fallback;
     try {
@@ -307,12 +310,42 @@ export default function HomePage() {
         variants = data.variants;
       }
     } catch {
-      // si falla, dejamos el copy de respaldo
+      // copy de respaldo
     }
+
+    // 2) Definir la imagen
+    let finalImage: string | null = null;
+    if (!generateFromScratch && productImages.length > 0) {
+      // usamos la foto real del producto
+      finalImage = productImages[0].preview;
+    } else {
+      // generamos desde cero con Qwen-Image
+      try {
+        const res = await fetch('/api/generate-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            context: context || 'tu promoción',
+            giro,
+            palette,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.image) {
+          finalImage = data.image;
+        } else {
+          setResultImageError(true);
+          finalImage = RESULT_IMAGE_PATH;
+        }
+      } catch {
+        setResultImageError(true);
+        finalImage = RESULT_IMAGE_PATH;
+      }
+    }
+
     setCopyVariants(variants);
     setCopy(variants[0]);
-    setResultImage(RESULT_IMAGE_PATH);
-    setResultImageError(false);
+    setResultImage(finalImage);
     setView('result');
   };
 
@@ -1128,10 +1161,7 @@ export default function HomePage() {
               <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
                 {resultImageError ? (
                   <div className="flex aspect-[1200/630] items-center justify-center px-6 text-center text-xs text-neutral-500">
-                    Agrega{' '}
-                    <code className="mx-1 font-mono">Resultado.JPG</code> a la
-                    carpeta <code className="mx-1 font-mono">/public</code> para
-                    ver el resultado.
+                                        No pudimos generar tu imagen. Inténtalo de nuevo.
                   </div>
                 ) : (
                   <img
