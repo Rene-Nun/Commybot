@@ -23,17 +23,17 @@ export async function POST(req: Request) {
     const colors = palette.slice(0, 4).join(', ');
     const hasImages = images.length > 0;
 
+        const headline = context.trim().slice(0, 100);
+
     const prompt = hasImages
       ? `Usa las imágenes de referencia del producto como elemento principal y crea un banner profesional para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
 Integra el producto de forma natural y realista (no lo cambies ni lo inventes) sobre un fondo atractivo y limpio.
 Paleta de colores de la marca: ${colors || 'colores vivos y atractivos'}.
-Tema de la promoción: ${context}.
-IMPORTANTE: no incluyas texto, letras, números ni logos en la imagen.`
-      : `Crea una imagen atractiva para una publicación de redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
+Incluye este texto promocional de forma clara, legible y bien diseñada en el banner: "${headline}".`
+      : `Crea un banner profesional para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
 Promoción a comunicar: ${context}.
 Paleta de colores de la marca: ${colors || 'colores vivos y atractivos'}.
-La imagen debe ser profesional, llamativa y de alta calidad, con buena iluminación y composición.
-IMPORTANTE: no incluyas texto, letras, números ni logos en la imagen.`;
+Incluye este texto promocional de forma clara, legible y bien diseñada en el banner: "${headline}".`;
 
     const requestBody: Record<string, unknown> = {
       model: MODEL,
