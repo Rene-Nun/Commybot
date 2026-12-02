@@ -1,8 +1,9 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
 
-import { useState, useRef, DragEvent, ChangeEvent } from 'react';
+import { useState, useRef, useEffect, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useUser, SignOutButton } from '@clerk/nextjs';
 
 type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result';
 type Step = 1 | 2 | 3;
@@ -94,8 +95,54 @@ export default function HomePage() {
   const [logoDragging, setLogoDragging] = useState(false);
   const [productDragging, setProductDragging] = useState(false);
 
-  const logoInputRef = useRef<HTMLInputElement>(null);
+    const logoInputRef = useRef<HTMLInputElement>(null);
   const productInputRef = useRef<HTMLInputElement>(null);
+
+  const { user } = useUser();
+
+  // Carga la marca guardada al abrir la app
+  useEffect(() => {
+    const loadBrand = async () => {
+      try {
+        const res = await fetch('/api/brand');
+        if (!res.ok) return;
+        const data = await res.json();
+        const b = data.brand;
+        if (!b) return;
+        if (Array.isArray(b.palette) && b.palette.length > 0) {
+          setPalette(b.palette);
+        }
+        if (b.giro) setGiro(b.giro);
+        if (b.logo_url) {
+          setLogos([
+            { id: 'guardado', file: new File([], 'logo-guardado.png'), preview: b.logo_url },
+          ]);
+        }
+      } catch {
+        // sin conexión: seguimos sin marca cargada
+      }
+    };
+    loadBrand();
+  }, []);
+
+  // Guarda la marca en la base de datos
+  const saveBrand = async () => {
+    try {
+      await fetch('/api/brand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          logo_url: logos[0]?.preview ?? null,
+          palette,
+          giro,
+          tone_of_voice: null,
+          font_family: null,
+        }),
+      });
+    } catch {
+      // si falla el guardado, la app sigue funcionando
+    }
+  };
 
   const updateColor = (index: number, color: string) =>
     setPalette((prev) => prev.map((c, i) => (i === index ? color : c)));
@@ -154,7 +201,8 @@ export default function HomePage() {
     setProductImages((prev) => [...prev, ...newImages]);
   };
 
-  const handleOnboardingContinue = () => {
+    const handleOnboardingContinue = () => {
+    saveBrand();
     setView('extracting');
     setTimeout(() => {
       setView('dashboard');
@@ -226,9 +274,21 @@ export default function HomePage() {
               onError={() => setLogoError(true)}
             />
           )}
-          <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-            MVP · v0.6
-          </span>
+          <          <div className="flex items-center gap-3">
+            {user && (
+              <span className="max-w-[120px] truncate text-[10px] text-neutral-500">
+                {user.primaryEmailAddress?.emailAddress}
+              </span>
+            )}
+            <SignOutButton>
+              <button className="text-[10px] uppercase tracking-[0.2em] text-neutral-500 underline">
+                Salir
+              </button>
+            </SignOutButton>
+            <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+              MVP · v0.6
+            </span>
+          </div>
         </header>
 
         <AnimatePresence mode="wait">
