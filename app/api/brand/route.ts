@@ -33,13 +33,15 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json();
+  const logos = Array.isArray(body.logos) ? body.logos : [];
 
   const { data, error } = await supabase
     .from('brand_kits')
     .upsert(
       {
         user_id: userId,
-        logo_url: body.logo_url ?? null,
+        logo_url: logos[0] ?? null,
+        logos,
         palette: body.palette ?? [],
         giro: body.giro ?? null,
         tone_of_voice: body.tone_of_voice ?? null,
