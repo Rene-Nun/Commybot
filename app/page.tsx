@@ -5,7 +5,7 @@ import { useState, useRef, useEffect, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUser, SignOutButton } from '@clerk/nextjs';
 
-type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result';
+type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result' | 'brandkit';
 type Step = 1 | 2 | 3;
 
 type UploadedImage = { id: string; file: File; preview: string };
@@ -113,10 +113,22 @@ export default function HomePage() {
           setPalette(b.palette);
         }
         if (b.giro) setGiro(b.giro);
-        if (b.logo_url) {
-          setLogos([
-            { id: 'guardado', file: new File([], 'logo-guardado.png'), preview: b.logo_url },
-          ]);
+                const savedLogos: string[] =
+          Array.isArray(b.logos) && b.logos.length > 0
+            ? b.logos
+            : b.logo_url
+            ? [b.logo_url]
+            : [];
+        if (savedLogos.length > 0) {
+          setLogos(
+            savedLogos.map((url: string, i: number) => ({
+              id: `guardado-${i}`,
+              file: new File([], `logo-${i}.png`),
+              preview: url,
+            }))
+          );
+          setView('dashboard');
+          setStep(1);
         }
       } catch {
         // sin conexión: seguimos sin marca cargada
@@ -132,7 +144,7 @@ export default function HomePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          logo_url: logos[0]?.preview ?? null,
+          logos: logos.map((l) => l.preview),
           palette,
           giro,
           tone_of_voice: null,
@@ -274,7 +286,13 @@ export default function HomePage() {
               onError={() => setLogoError(true)}
             />
           )}
-          <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3">
+            <button
+              onClick={() => setView('brandkit')}
+              className="text-[10px] uppercase tracking-[0.2em] text-neutral-500 underline"
+            >
+              Mi BrandKit
+            </button>
             {user && (
               <span className="max-w-[120px] truncate text-[10px] text-neutral-500">
                 {user.primaryEmailAddress?.emailAddress}
@@ -1101,6 +1119,150 @@ export default function HomePage() {
               </div>
             </motion.div>
           )}
+                  {view === 'brandkit' && (
+            <motion.div key="brandkit" {...fade} className="flex flex-1 flex-col">
+              <div className="mb-6 flex items-center justify-between">
+                <h2 className="font-serif text-3xl">Mi BrandKit</h2>
+                <button
+                  onClick={() => setView(logos.length === 0 ? 'onboarding' : 'dashboard')}
+                  className="text-xs text-neutral-500 underline hover:text-black"
+                >
+                  Volver
+                </button>
+              </div>
+
+              <div className="mb-6">
+                <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                  Logos ({logos.length})
+                </p>
+                {logos.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+                    {logos.map((logo) => (
+                      <div
+                        key={logo.id}
+                        className="group relative aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 p-2"
+                      >
+                        <img
+                          src={logo.preview}
+                          alt={logo.file.name}
+                          className="h-full w-full object-contain"
+                        />
+                        <button
+                          onClick={() => setLogos((prev) => prev.filter((l) => l.id !== logo.id))}
+                          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs text-white"
+                          aria-label="Eliminar logo"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-neutral-500">Aún no tienes logos.</p>
+                )}
+
+                <button
+                  onClick={() => logoInputRef.current?.click()}
+                  className="mt-3 rounded-full border border-neutral-300 px-4 py-2 text-xs font-medium transition-colors hover:border-black"
+                >
+                  + Agregar logo
+                </button>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => {
+                    if (e.target.files) addLogos(Array.from(e.target.files));
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </div>
+
+              <div className="mb-6">
+                <span className="mb-2 block text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                  Paleta de colores
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {palette.map((color, index) => (
+                    <div key={index} className="relative">
+                      <label
+                        className="block h-10 w-10 cursor-pointer rounded-full ring-1 ring-black/20 transition-transform hover:scale-105"
+                        style={{ backgroundColor: color }}
+                        aria-label={`Color ${index + 1}`}
+                      >
+                        <input
+                          type="color"
+                          value={color}
+                          onChange={(e) => updateColor(index, e.target.value)}
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </label>
+                      {palette.length > 1 && (
+                        <button
+                          onClick={() => removeColor(index)}
+                          className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black text-[10px] leading-none text-white shadow-sm"
+                          aria-label="Eliminar color"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {palette.length < MAX_PALETTE && (
+                    <button
+                      onClick={addColor}
+                      className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-neutral-300 text-neutral-400 transition-colors hover:border-black hover:text-black"
+                      aria-label="Agregar color"
+                    >
+                      +
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="mb-6">
+                <span className="mb-2 block text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                  Giro del negocio
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {GIROS.map((g) => (
+                    <button
+                      key={g}
+                      onClick={() => setGiro(g)}
+                      className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                        giro === g
+                          ? 'border-black bg-black text-white'
+                          : 'border-neutral-300 text-neutral-700 hover:border-black'
+                      }`}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-auto flex gap-3">
+                <button
+                  onClick={() => setView(logos.length === 0 ? 'onboarding' : 'dashboard')}
+                  className="rounded-full border border-neutral-300 px-6 py-4 text-sm font-medium transition-colors hover:border-black"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={async () => {
+                    await saveBrand();
+                    setView('dashboard');
+                  }}
+                  className="flex-1 rounded-full bg-black py-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800"
+                >
+                  Guardar cambios
+                </button>
+              </div>
+            </motion.div>
+          )}
+
         </AnimatePresence>
 
         {/* Footer */}
