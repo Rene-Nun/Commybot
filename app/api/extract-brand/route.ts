@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 
-const GEMINI_MODEL = 'gemini-3.8-flash';
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY!;
+const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
+const DASHSCOPE_URL = 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions';
+const MODEL = 'qwen3-vl-plus';
 
 export async function POST(req: Request) {
   try {
@@ -11,13 +12,6 @@ export async function POST(req: Request) {
     if (!logo || !logo.startsWith('data:image/')) {
       return NextResponse.json({ error: 'Falta el logo o el formato no es válido' }, { status: 400 });
     }
-
-        const match = logo.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/);
-    if (!match) {
-      return NextResponse.json({ error: 'No se pudo leer la imagen' }, { status: 400 });
-    }
-    const mimeType = match[1];
-    const base64Data = match[2];
 
     const prompt = `Eres un asistente de branding. Analiza el logo de la imagen y devuelve SOLO un JSON válido, sin texto adicional, con esta estructura exacta:
 {
@@ -33,51 +27,55 @@ Instrucciones:
 - "tone_of_voice": el tono de la marca en español, de 2 a 4 palabras (ejemplos: "cercano y familiar", "moderno y juvenil", "serio y profesional").
 - "font_family": el nombre exacto de una fuente de Google Fonts que mejor combine con la tipografía del logo (ejemplos: "Poppins", "Montserrat", "Playfair Display", "Roboto").`;
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
-
-        const requestBody = {
-      contents: [
+    const requestBody = {
+      model: MODEL,
+      messages: [
         {
-          parts: [
-            { text: prompt },
-            { inline_data: { mime_type: mimeType, data: base64Data } },
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: logo } },
           ],
         },
       ],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-      },
+      temperature: 0.2,
     };
 
-    let geminiRes = await fetch(url, {
+    let res = await fetch(DASHSCOPE_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${DASHSCOPE_API_KEY}`,
+      },
       body: JSON.stringify(requestBody),
     });
 
-    for (let intento = 0; intento < 2 && geminiRes.status === 503; intento++) {
+    for (let intento = 0; intento < 2 && (res.status === 503 || res.status === 429); intento++) {
       await new Promise((r) => setTimeout(r, 2000 * (intento + 1)));
-      geminiRes = await fetch(url, {
+      res = await fetch(DASHSCOPE_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${DASHSCOPE_API_KEY}`,
+        },
         body: JSON.stringify(requestBody),
       });
     }
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
+    if (!res.ok) {
+      const errText = await res.text();
       return NextResponse.json(
-        { error: `Gemini respondió ${geminiRes.status}: ${errText.slice(0, 300)}` },
+        { error: `Qwen respondió ${res.status}: ${errText.slice(0, 300)}` },
         { status: 502 }
       );
     }
 
-    const geminiData = await geminiRes.json();
-    const text = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const data = await res.json();
+    const rawContent = data?.choices?.[0]?.message?.content;
+    const text = typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent);
 
     if (!text) {
-      return NextResponse.json({ error: 'Gemini no devolvió texto' }, { status: 502 });
+      return NextResponse.json({ error: 'Qwen no devolvió texto' }, { status: 502 });
     }
 
     const cleaned = text.replace(/```json|```/g, '').trim();
@@ -86,7 +84,7 @@ Instrucciones:
       parsed = JSON.parse(cleaned);
     } catch {
       return NextResponse.json(
-        { error: 'No se pudo interpretar la respuesta de Gemini', raw: cleaned },
+        { error: 'No se pudo interpretar la respuesta de Qwen', raw: cleaned },
         { status: 502 }
       );
     }
