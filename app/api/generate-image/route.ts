@@ -1,16 +1,18 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 
 const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
 const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/images/generations';
 const MODEL = 'qwen-image-3.0';
 
-const ratelimit = new Ratelimit({
-  redis: Redis.fromEnv(),
-  limiter: Ratelimit.slidingWindow(3, '1 h'),
-});
+let _redis: Redis | null = null;
+function getRedis() {
+  if (!_redis) {
+    _redis = Redis.fromEnv();
+  }
+  return _redis;
+}
 
 export async function POST(req: Request) {
   try {
@@ -19,12 +21,22 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
 
-    const { success } = await ratelimit.limit(userId);
-    if (!success) {
-      return NextResponse.json(
-        { error: 'Has alcanzado el límite de generaciones. Intenta de nuevo en una hora.' },
-        { status: 429 }
-      );
+    // Rate limit simple (INCR + EXPIRE, sin scripts)
+    try {
+      const redis = getRedis();
+      const key = `ratelimit:${userId}`;
+      const count = await redis.incr(key);
+      if (count === 1) {
+        await redis.expire(key, 3600);
+      }
+      if (count > 3) {
+        return NextResponse.json(
+          { error: 'Has alcanzado el límite de generaciones. Intenta de nuevo en una hora.' },
+          { status: 429 }
+        );
+      }
+    } catch {
+      // si Upstash falla, dejamos pasar (fail-open)
     }
 
     const body = await req.json();
@@ -43,8 +55,7 @@ export async function POST(req: Request) {
 
     const colors = palette.slice(0, 4).join(', ');
     const hasImages = images.length > 0;
-
-        const headline = context.trim().slice(0, 100);
+    const headline = context.trim().slice(0, 100);
 
     const prompt = hasImages
       ? `Usa las imágenes de referencia del producto como elemento principal y crea un banner profesional para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
