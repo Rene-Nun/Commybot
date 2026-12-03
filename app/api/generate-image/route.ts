@@ -61,8 +61,6 @@ export async function POST(req: Request) {
     const hasImages = images.length > 0;
     const headline = context.trim().slice(0, 100);
 
-        const headline = context.trim().slice(0, 100);
-
     const designRules = `Diseña un banner publicitario horizontal para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
 Debe verse profesional, moderno y de alta calidad, como un anuncio hecho por un diseñador.
 Jerarquía clara: el texto promocional es el protagonista y debe leerse perfectamente.
