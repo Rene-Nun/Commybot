@@ -375,8 +375,9 @@ export default function HomePage() {
     setPaywall(false);
 
     // 1) Generar copy
-    const fallback = ['siempre es buen momento para un snack express😎'];
+        const fallback = ['siempre es buen momento para un snack express😎'];
     let variants = fallback;
+    let headline = context.trim().slice(0, 40);
     try {
       const res = await fetch('/api/generate-copy', {
         method: 'POST',
@@ -390,6 +391,7 @@ export default function HomePage() {
       const data = await res.json();
       if (res.ok && Array.isArray(data.variants) && data.variants.length > 0) {
         variants = data.variants;
+        if (data.headline) headline = data.headline;
       }
     } catch {
       // copy de respaldo
@@ -408,6 +410,8 @@ export default function HomePage() {
           context: context || 'tu promoción',
           giro,
           palette,
+          name,
+          headline,
           images: imagesToSend,
         }),
       });
