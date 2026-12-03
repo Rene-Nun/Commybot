@@ -109,7 +109,7 @@ ${designRules}`
       );
     }
 
-        const data = await res.json();
+            const data = await res.json();
     const url = data?.data?.[0]?.url;
 
     if (!url) {
@@ -117,6 +117,8 @@ ${designRules}`
     }
 
     return NextResponse.json({ image: url });
+  } catch (e) {
+    return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
       { status: 500 }
     );
