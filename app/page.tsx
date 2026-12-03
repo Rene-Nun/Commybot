@@ -165,6 +165,66 @@ export default function HomePage() {
     }
   };
 
+    // Compone el texto sobre la imagen con canvas (texto perfecto)
+  const composeBanner = (bgDataUrl: string, headline: string, brandName: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 1024;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(bgDataUrl);
+
+        ctx.drawImage(img, 0, 0, size, size);
+
+        // Overlay inferior oscuro para legibilidad
+        const overlayH = 220;
+        const grad = ctx.createLinearGradient(0, size - overlayH, 0, size);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.72)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, size - overlayH, size, overlayH);
+
+        ctx.fillStyle = 'white';
+        ctx.shadowColor = 'rgba(0,0,0,0.6)';
+        ctx.shadowBlur = 10;
+
+        // Nombre (arriba izquierda)
+        if (brandName) {
+          ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
+          ctx.fillText(brandName, 40, 60);
+        }
+
+        // Titular (abajo, con salto de línea)
+        ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
+        const maxW = size - 80;
+        const words = headline.split(' ');
+        const lines: string[] = [];
+        let line = '';
+        for (const w of words) {
+          const test = line ? line + ' ' + w : w;
+          if (ctx.measureText(test).width > maxW && line) {
+            lines.push(line);
+            line = w;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        const shown = lines.slice(0, 3);
+        const lineH = 64;
+        const startY = size - 50 - (shown.length - 1) * lineH;
+        shown.forEach((l, i) => ctx.fillText(l, 40, startY + i * lineH));
+
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(bgDataUrl);
+      img.src = bgDataUrl;
+    });
+  };
+
   // Copia un texto al portapapeles
   const copyToClipboard = async (text: string, index: number) => {
     try {
@@ -420,23 +480,9 @@ export default function HomePage() {
         setImageError(bgData.error || 'No pudimos generar tu imagen.');
         if (bgRes.status === 402) setPaywall(true);
         finalImage = RESULT_IMAGE_PATH;
-      } else {
-        // Componer el texto con Satori
-        try {
-          const compRes = await fetch('/api/compose-banner', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              image: bgData.image,
-              headline,
-              name,
-            }),
-          });
-          const compData = await compRes.json();
-          finalImage = compData.image || bgData.image;
-        } catch {
-          finalImage = bgData.image;
-        }
+            } else {
+        // Componer el texto con canvas
+        finalImage = await composeBanner(bgData.image, headline, name);
       }
     } catch {
       setResultImageError(true);
