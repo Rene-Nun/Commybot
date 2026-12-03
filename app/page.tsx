@@ -239,6 +239,7 @@ export default function HomePage() {
     logos?: string[];
     palette?: string[];
     giro?: string;
+    name?: string;
     tone_of_voice?: string | null;
     font_family?: string | null;
   }) => {
