@@ -1,0 +1,34 @@
+import { createClient } from '@supabase/supabase-js';
+import { NextResponse } from 'next/server';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
+
+export async function GET() {
+  const { count: users } = await supabase
+    .from('brand_kits')
+    .select('id', { count: 'exact', head: true });
+
+  const { count: generations } = await supabase
+    .from('generations')
+    .select('id', { count: 'exact', head: true });
+
+  const { count: downloads } = await supabase
+    .from('events')
+    .select('id', { count: 'exact', head: true })
+    .eq('event', 'downloaded');
+
+  const { count: pro } = await supabase
+    .from('brand_kits')
+    .select('id', { count: 'exact', head: true })
+    .eq('plan', 'pro');
+
+  return NextResponse.json({
+    users: users ?? 0,
+    generations: generations ?? 0,
+    downloads: downloads ?? 0,
+    pro: pro ?? 0,
+  });
+}
