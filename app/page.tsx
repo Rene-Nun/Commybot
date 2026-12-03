@@ -1604,6 +1604,10 @@ export default function HomePage() {
             <span>© {new Date().getFullYear()} Rio Bravo Labs</span>
             <span>Hecho para microempresarios</span>
           </div>
+                    <div className="mt-2 flex gap-4">
+            <a href="/privacidad" className="hover:text-black">Privacidad</a>
+            <a href="/terminos" className="hover:text-black">Términos</a>
+          </div>
           <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
             MVP · v0.6
           </p>
