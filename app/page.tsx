@@ -81,6 +81,7 @@ export default function HomePage() {
   const [editingPalette, setEditingPalette] = useState(false);
     const [giro, setGiro] = useState<string>(DEFAULT_GIRO);
   const [editingGiro, setEditingGiro] = useState(false);
+    const [name, setName] = useState<string>('');
   const [toneOfVoice, setToneOfVoice] = useState<string | null>(null);
   const [fontFamily, setFontFamily] = useState<string | null>(null);
     const [extractError, setExtractError] = useState<string | null>(null);
@@ -204,7 +205,8 @@ export default function HomePage() {
         if (Array.isArray(b.palette) && b.palette.length > 0) {
           setPalette(b.palette);
         }
-                if (b.giro) setGiro(b.giro);
+                        if (b.giro) setGiro(b.giro);
+        if (b.name) setName(b.name);
         if (b.tone_of_voice) setToneOfVoice(b.tone_of_voice);
         if (b.font_family) setFontFamily(b.font_family);
                 const savedLogos: string[] =
@@ -244,10 +246,12 @@ export default function HomePage() {
       await fetch('/api/brand', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+                body: JSON.stringify({
           logos: data?.logos ?? logos.map((l) => l.preview),
           palette: data?.palette ?? palette,
           giro: data?.giro ?? giro,
+          name: data?.name ?? name,
+                    name: data?.name ?? name,
           tone_of_voice: data?.tone_of_voice ?? toneOfVoice,
           font_family: data?.font_family ?? fontFamily,
         }),
@@ -337,7 +341,8 @@ export default function HomePage() {
         if (Array.isArray(data.palette) && data.palette.length > 0) {
           nextPalette = data.palette.slice(0, MAX_PALETTE);
         }
-        if (data.giro) nextGiro = data.giro;
+                if (data.giro) nextGiro = data.giro;
+        if (data.name) setName(data.name);
         if (data.tone_of_voice) nextTone = data.tone_of_voice;
         if (data.font_family) nextFont = data.font_family;
         setExtractError(null);
@@ -352,9 +357,10 @@ export default function HomePage() {
     setGiro(nextGiro);
     setToneOfVoice(nextTone);
     setFontFamily(nextFont);
-    saveBrand({
+        saveBrand({
       palette: nextPalette,
       giro: nextGiro,
+      name,
       tone_of_voice: nextTone,
       font_family: nextFont,
     });
