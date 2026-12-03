@@ -88,7 +88,8 @@ export default function HomePage() {
   const [designs, setDesigns] = useState<{ id: string; image_url: string; copy: string[]; created_at: string }[]>([]);
 
   const [resultImage, setResultImage] = useState<string | null>(null);
-  const [resultImageError, setResultImageError] = useState(false);
+    const [resultImageError, setResultImageError] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
     const [copy, setCopy] = useState<string>('');
   const [copyVariants, setCopyVariants] = useState<string[]>([]);
 
@@ -335,9 +336,10 @@ export default function HomePage() {
     setStep(1);
   };
 
-      const handleGenerate = async () => {
+        const handleGenerate = async () => {
     setView('loading');
     setResultImageError(false);
+    setImageError(null);
 
     // 1) Generar copy
     const fallback = ['siempre es buen momento para un snack express😎'];
@@ -377,14 +379,16 @@ export default function HomePage() {
         }),
       });
       const data = await res.json();
-      if (res.ok && data.image) {
+            if (res.ok && data.image) {
         finalImage = data.image;
       } else {
         setResultImageError(true);
+        setImageError(data.error || 'No pudimos generar tu imagen.');
         finalImage = RESULT_IMAGE_PATH;
       }
     } catch {
       setResultImageError(true);
+      setImageError('No pudimos generar tu imagen. Inténtalo de nuevo.');
       finalImage = RESULT_IMAGE_PATH;
     }
 
@@ -1220,7 +1224,7 @@ export default function HomePage() {
               <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
                 {resultImageError ? (
                   <div className="flex aspect-[1200/630] items-center justify-center px-6 text-center text-xs text-neutral-500">
-                                        No pudimos generar tu imagen. Inténtalo de nuevo.
+                                                            {imageError || 'No pudimos generar tu imagen. Inténtalo de nuevo.'}
                   </div>
                 ) : (
                   <img
