@@ -18,8 +18,8 @@ export async function POST(req: Request) {
     const system =
       'Eres un community manager experto para microempresas en México. Escribes copys cortos y efectivos para redes sociales.';
 
-        const user = `Crea 3 variantes de copy para esta publicación. Devuelve SOLO un JSON válido con este formato exacto:
-{"variants": ["copy 1", "copy 2", "copy 3"]}
+            const user = `Crea un titular corto y 3 variantes de copy para esta publicación. Devuelve SOLO un JSON válido con este formato exacto:
+{"headline": "titular corto", "variants": ["copy 1", "copy 2", "copy 3"]}
 
 Datos:
 - Giro del negocio: ${giro || 'No especificado'}
@@ -27,7 +27,8 @@ Datos:
 - Promoción a comunicar: ${context}
 
 Reglas de calidad:
-- Estructura: gancho en la primera línea (dato curioso, pregunta o beneficio), luego 1-2 frases de apoyo, y un llamado a la acción claro al final.
+- "headline": un titular corto y pegadizo (3 a 7 palabras) para poner DENTRO de la imagen del banner. NO repitas el contexto tal cual; créalo como gancho.
+- Estructura del copy: gancho en la primera línea (dato curioso, pregunta o beneficio), luego 1-2 frases de apoyo, y un llamado a la acción claro al final.
 - Español de México, cercano y natural (tutea).
 - Máximo 300 caracteres por variante.
 - De 1 a 2 emojis máximo, solo si aportan.
@@ -70,8 +71,8 @@ Reglas de calidad:
     try {
       parsed = JSON.parse(cleaned);
     } catch {
-      const lines = text.split('\n').map((s: string) => s.trim()).filter(Boolean);
-      return NextResponse.json({ variants: lines.slice(0, 3) });
+            const lines = text.split('\n').map((s: string) => s.trim()).filter(Boolean);
+      return NextResponse.json({ headline: null, variants: lines.slice(0, 3) });
     }
 
     const variants = Array.isArray(parsed?.variants)
@@ -82,7 +83,7 @@ Reglas de calidad:
       return NextResponse.json({ variants: [text] });
     }
 
-    return NextResponse.json({ variants });
+        return NextResponse.json({ headline: parsed?.headline || null, variants });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
