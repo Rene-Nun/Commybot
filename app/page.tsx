@@ -251,7 +251,6 @@ export default function HomePage() {
           palette: data?.palette ?? palette,
           giro: data?.giro ?? giro,
           name: data?.name ?? name,
-                    name: data?.name ?? name,
           tone_of_voice: data?.tone_of_voice ?? toneOfVoice,
           font_family: data?.font_family ?? fontFamily,
         }),
