@@ -19,19 +19,28 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
 
-        // Rate limit: cuántos diseños hay en la última hora
-    const oneHourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
-    const { data: recent, error: countError } = await supabase
-      .from('generations')
-      .select('id')
+            // Leer el plan del usuario
+    const { data: kit } = await supabase
+      .from('brand_kits')
+      .select('plan')
       .eq('user_id', userId)
-      .gte('created_at', oneHourAgo);
+      .maybeSingle();
 
-    if (!countError && (recent?.length ?? 0) >= 3) {
-      return NextResponse.json(
-        { error: 'Has alcanzado el límite de generaciones. Intenta de nuevo en una hora.' },
-        { status: 429 }
-      );
+    const isPro = kit?.plan === 'pro';
+
+    if (!isPro) {
+      // Contar generaciones totales (pruebas gratis de por vida)
+      const { count, error: countError } = await supabase
+        .from('generations')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId);
+
+      if (!countError && (count ?? 0) >= 3) {
+        return NextResponse.json(
+          { error: 'Has agotado tus 3 pruebas gratis. Suscríbete para seguir creando diseños.' },
+          { status: 402 }
+        );
+      }
     }
 
     const body = await req.json();
