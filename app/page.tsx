@@ -1438,6 +1438,19 @@ export default function HomePage() {
                 </button>
               </div>
 
+                            <div className="mb-6">
+                <span className="mb-2 block text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                  Nombre del negocio
+                </span>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ej. Tacos El Güero"
+                  className="w-full rounded-lg border border-neutral-200 px-4 py-3 text-sm outline-none focus:border-black"
+                />
+              </div>
+
               <div className="mb-6">
                 <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
                   Logos ({logos.length})
