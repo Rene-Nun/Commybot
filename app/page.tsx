@@ -1251,7 +1251,6 @@ export default function HomePage() {
 
               <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
                 {resultImageError ? (
-                                  {resultImageError ? (
                   <div className="flex aspect-[1200/630] flex-col items-center justify-center gap-3 px-6 text-center text-xs text-neutral-500">
                     <p>{imageError || 'No pudimos generar tu imagen. Inténtalo de nuevo.'}</p>
                     {paywall && (
