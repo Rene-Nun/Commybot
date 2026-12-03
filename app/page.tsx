@@ -397,13 +397,13 @@ export default function HomePage() {
       // copy de respaldo
     }
 
-        // 2) Generar la imagen (desde cero o con las fotos del producto)
+            // 2) Generar el fondo (sin texto) y componer el texto encima
     let finalImage: string | null = null;
     try {
       const imagesToSend = generateFromScratch
         ? []
         : productImages.slice(0, 3).map((p) => p.preview);
-      const res = await fetch('/api/generate-image', {
+      const bgRes = await fetch('/api/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -411,18 +411,32 @@ export default function HomePage() {
           giro,
           palette,
           name,
-          headline,
           images: imagesToSend,
         }),
       });
-      const data = await res.json();
-            if (res.ok && data.image) {
-        finalImage = data.image;
-            } else {
+      const bgData = await bgRes.json();
+      if (!bgRes.ok || !bgData.image) {
         setResultImageError(true);
-        setImageError(data.error || 'No pudimos generar tu imagen.');
-        if (res.status === 402) setPaywall(true);
+        setImageError(bgData.error || 'No pudimos generar tu imagen.');
+        if (bgRes.status === 402) setPaywall(true);
         finalImage = RESULT_IMAGE_PATH;
+      } else {
+        // Componer el texto con Satori
+        try {
+          const compRes = await fetch('/api/compose-banner', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              image: bgData.image,
+              headline,
+              name,
+            }),
+          });
+          const compData = await compRes.json();
+          finalImage = compData.image || bgData.image;
+        } catch {
+          finalImage = bgData.image;
+        }
       }
     } catch {
       setResultImageError(true);
