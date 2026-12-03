@@ -165,8 +165,77 @@ export default function HomePage() {
     }
   };
 
-    // Compone el texto sobre la imagen con canvas (texto perfecto)
-  const composeBanner = (bgDataUrl: string, headline: string, brandName: string): Promise<string> => {
+      // Compone el texto sobre la imagen con canvas (texto perfecto y con diseño)
+  const composeBanner = (bgDataUrl: string, headline: string, brandName: string, accentColor: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 1024;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(bgDataUrl);
+
+        ctx.drawImage(img, 0, 0, size, size);
+
+        // Degradado inferior para legibilidad
+        const overlayH = 300;
+        const grad = ctx.createLinearGradient(0, size - overlayH, 0, size);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.82)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, size - overlayH, size, overlayH);
+
+        const accent = accentColor || '#DC2626';
+
+        // Nombre (badge superior con color de marca)
+        if (brandName) {
+          ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
+          const w = ctx.measureText(brandName).width + 36;
+          ctx.fillStyle = accent;
+          ctx.fillRect(32, 32, w, 50);
+          ctx.fillStyle = 'white';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(brandName, 50, 58);
+        }
+
+        // Línea de acento (color de marca)
+        ctx.fillStyle = accent;
+        ctx.fillRect(40, size - 240, 96, 10);
+
+        // Titular grande y con sombra
+        ctx.fillStyle = 'white';
+        ctx.shadowColor = 'rgba(0,0,0,0.7)';
+        ctx.shadowBlur = 14;
+        ctx.font = '900 58px system-ui, -apple-system, sans-serif';
+        ctx.textBaseline = 'alphabetic';
+        const maxW = size - 80;
+        const words = headline.split(' ');
+        const lines: string[] = [];
+        let line = '';
+        for (const w of words) {
+          const test = line ? line + ' ' + w : w;
+          if (ctx.measureText(test).width > maxW && line) {
+            lines.push(line);
+            line = w;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        const shown = lines.slice(0, 3);
+        const lineH = 66;
+        const startY = size - 60 - (shown.length - 1) * lineH;
+        shown.forEach((l, i) => ctx.fillText(l, 40, startY + i * lineH));
+        ctx.shadowBlur = 0;
+
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(bgDataUrl);
+      img.src = bgDataUrl;
+    });
+  };
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
@@ -482,7 +551,7 @@ export default function HomePage() {
         finalImage = RESULT_IMAGE_PATH;
             } else {
         // Componer el texto con canvas
-        finalImage = await composeBanner(bgData.image, headline, name);
+                finalImage = await composeBanner(bgData.image, headline, name, palette[0]);
       }
     } catch {
       setResultImageError(true);
