@@ -89,7 +89,8 @@ export default function HomePage() {
 
   const [resultImage, setResultImage] = useState<string | null>(null);
     const [resultImageError, setResultImageError] = useState(false);
-  const [imageError, setImageError] = useState<string | null>(null);
+    const [imageError, setImageError] = useState<string | null>(null);
+  const [paywall, setPaywall] = useState(false);
     const [copy, setCopy] = useState<string>('');
   const [copyVariants, setCopyVariants] = useState<string[]>([]);
 
@@ -137,6 +138,31 @@ export default function HomePage() {
     };
     loadDesigns();
   }, [view]);
+
+    // Verifica el pago al volver de Stripe
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session_id');
+    if (!sessionId) return;
+    fetch('/api/verify-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId }),
+    })
+      .then(() => window.history.replaceState({}, '', '/'))
+      .catch(() => {});
+  }, []);
+
+  // Abre Stripe Checkout
+  const handleSubscribe = async () => {
+    try {
+      const res = await fetch('/api/create-checkout-session', { method: 'POST' });
+      const data = await res.json();
+      if (data.url) window.location.href = data.url;
+    } catch {
+      // error
+    }
+  };
 
   // Copia un texto al portapapeles
   const copyToClipboard = async (text: string, index: number) => {
@@ -337,9 +363,10 @@ export default function HomePage() {
   };
 
         const handleGenerate = async () => {
-    setView('loading');
+        setView('loading');
     setResultImageError(false);
     setImageError(null);
+    setPaywall(false);
 
     // 1) Generar copy
     const fallback = ['siempre es buen momento para un snack express😎'];
@@ -381,9 +408,10 @@ export default function HomePage() {
       const data = await res.json();
             if (res.ok && data.image) {
         finalImage = data.image;
-      } else {
+            } else {
         setResultImageError(true);
         setImageError(data.error || 'No pudimos generar tu imagen.');
+        if (res.status === 402) setPaywall(true);
         finalImage = RESULT_IMAGE_PATH;
       }
     } catch {
@@ -1223,8 +1251,17 @@ export default function HomePage() {
 
               <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
                 {resultImageError ? (
-                  <div className="flex aspect-[1200/630] items-center justify-center px-6 text-center text-xs text-neutral-500">
-                                                            {imageError || 'No pudimos generar tu imagen. Inténtalo de nuevo.'}
+                                  {resultImageError ? (
+                  <div className="flex aspect-[1200/630] flex-col items-center justify-center gap-3 px-6 text-center text-xs text-neutral-500">
+                    <p>{imageError || 'No pudimos generar tu imagen. Inténtalo de nuevo.'}</p>
+                    {paywall && (
+                      <button
+                        onClick={handleSubscribe}
+                        className="rounded-full bg-black px-6 py-3 text-xs font-medium text-white hover:bg-neutral-800"
+                      >
+                        Suscríbete
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <img
