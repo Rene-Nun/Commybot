@@ -11,13 +11,6 @@ const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
 const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/images/generations';
 const MODEL = 'qwen-image-3.0';
 
-let _redis: Redis | null = null;
-function getRedis() {
-  if (!_redis) {
-    _redis = Redis.fromEnv();
-  }
-  return _redis;
-}
 
 export async function POST(req: Request) {
   try {
