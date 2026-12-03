@@ -457,8 +457,13 @@ export default function HomePage() {
     setError(null);
   };
 
-  const handleDownload = async () => {
+    const handleDownload = async () => {
     if (!resultImage) return;
+    fetch('/api/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'downloaded' }),
+    }).catch(() => {});
     try {
       const res = await fetch(resultImage);
       const blob = await res.blob();
