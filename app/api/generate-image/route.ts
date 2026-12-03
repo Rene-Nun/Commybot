@@ -9,7 +9,7 @@ const supabase = createClient(
 
 const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
 const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/images/generations';
-const MODEL = 'qwen-image-3.0';
+const MODEL = 'qwen-image-3.0-pro';
 
 
 export async function POST(req: Request) {
@@ -61,23 +61,29 @@ export async function POST(req: Request) {
     const hasImages = images.length > 0;
     const headline = context.trim().slice(0, 100);
 
-    const prompt = hasImages
-      ? `Usa las imágenes de referencia del producto como elemento principal y crea un banner profesional para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
-Integra el producto de forma natural y realista (no lo cambies ni lo inventes) sobre un fondo atractivo y limpio.
-Paleta de colores de la marca: ${colors || 'colores vivos y atractivos'}.
-Incluye este texto promocional de forma clara, legible y bien diseñada en el banner: "${headline}".`
-      : `Crea un banner profesional para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
-Promoción a comunicar: ${context}.
-Paleta de colores de la marca: ${colors || 'colores vivos y atractivos'}.
-Incluye este texto promocional de forma clara, legible y bien diseñada en el banner: "${headline}".`;
+        const headline = context.trim().slice(0, 100);
 
-    const requestBody: Record<string, unknown> = {
+    const designRules = `Diseña un banner publicitario horizontal para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
+Debe verse profesional, moderno y de alta calidad, como un anuncio hecho por un diseñador.
+Jerarquía clara: el texto promocional es el protagonista y debe leerse perfectamente.
+Usa SOLO esta paleta de colores de la marca: ${colors || 'colores vivos y atractivos'}.
+Composición limpia, con buen uso del espacio y tipografía nítida.
+El texto debe aparecer bien escrito, sin letras cortadas ni deformadas: "${headline}".`;
+
+    const prompt = hasImages
+      ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista (no lo cambies ni lo inventes) sobre un fondo atractivo.
+${designRules}`
+      : designRules;
+
+        const requestBody: Record<string, unknown> = {
       model: MODEL,
       prompt,
       size: '1280x720',
       n: 1,
       response_format: 'b64_json',
       prompt_extend: true,
+      thinking: true,
+      negative_prompt: 'borroso, baja calidad, texto ilegible o cortado, marca de agua, deformado, desordenado',
     };
 
     if (hasImages) {
