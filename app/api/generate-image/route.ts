@@ -59,21 +59,20 @@ export async function POST(req: Request) {
 
     const colors = palette.slice(0, 4).join(', ');
     const hasImages = images.length > 0;
-            const businessName = body.name || '';
+                const businessName = body.name || '';
 
     const designRules = `Diseña una imagen cuadrada (1:1) para redes sociales (Instagram/Facebook) de ${businessName || 'un negocio local'} (giro: ${giro || 'local'}).
 Debe verse como un anuncio profesional, moderno, innovador y de alta calidad.
 
-Reglas estrictas:
-- NO incluyas NINGÚN texto, letra, número ni palabra en la imagen (el texto se añade después por separado).
-- NO reproduzcas empaques ni etiquetas con texto.
+Reglas:
+- NO AÑADAS texto, títulos, subtítulos ni letras nuevas a la imagen (el texto se coloca después por separado).
 - NO inventes precios, direcciones, teléfonos, horarios, nombres ni ningún dato.
 - Usa una paleta afín a la marca: ${colors || 'colores vivos'}.
 - Deja espacio libre (parte inferior o central) para colocar texto después.
 - Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
 
     const prompt = hasImages
-      ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, sin reproducir sus etiquetas ni textos pequeños.
+      ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, PRESERVANDO su empaque y etiquetas tal como son. No añadas texto nuevo.
 ${designRules}`
       : designRules;
 
@@ -82,7 +81,7 @@ ${designRules}`
       prompt,
             size: '1024x1024',
       n: 1,
-            response_format: 'url',
+                  response_format: 'b64_json',
       prompt_extend: true,
       thinking: true,
       negative_prompt: 'borroso, baja calidad, texto ilegible o cortado, marca de agua, deformado, desordenado',
@@ -109,14 +108,14 @@ ${designRules}`
       );
     }
 
-            const data = await res.json();
-    const url = data?.data?.[0]?.url;
+                const data = await res.json();
+    const b64 = data?.data?.[0]?.b64_json;
 
-    if (!url) {
+    if (!b64) {
       return NextResponse.json({ error: 'Qwen-Image no devolvió imagen' }, { status: 502 });
     }
 
-    return NextResponse.json({ image: url });
+    return NextResponse.json({ image: `data:image/png;base64,${b64}` });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
