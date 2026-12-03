@@ -59,24 +59,28 @@ export async function POST(req: Request) {
 
     const colors = palette.slice(0, 4).join(', ');
     const hasImages = images.length > 0;
-    const headline = context.trim().slice(0, 100);
+        const shortHeadline = (body.headline || context).trim().slice(0, 40);
+    const businessName = body.name || '';
 
-    const designRules = `Diseña un banner publicitario horizontal para redes sociales (Instagram/Facebook) de un negocio de tipo ${giro || 'local'}.
-Debe verse profesional, moderno y de alta calidad, como un anuncio hecho por un diseñador.
-Jerarquía clara: el texto promocional es el protagonista y debe leerse perfectamente.
-Usa SOLO esta paleta de colores de la marca: ${colors || 'colores vivos y atractivos'}.
-Composición limpia, con buen uso del espacio y tipografía nítida.
-El texto debe aparecer bien escrito, sin letras cortadas ni deformadas: "${headline}".`;
+    const designRules = `Diseña una imagen cuadrada (1:1) para redes sociales (Instagram/Facebook) de ${businessName || 'un negocio local'} (giro: ${giro || 'local'}).
+Debe verse como un anuncio profesional, moderno, innovador y de alta calidad.
+
+Reglas estrictas:
+- El ÚNICO texto permitido es este titular corto, escrito correctamente y sin errores: "${shortHeadline}".
+- NO reproduzcas el texto pequeño de empaques, etiquetas ni letras pequeñas.
+- NO inventes precios, direcciones, teléfonos, horarios, nombres de productos ni ningún dato que no se te haya dado.
+- Usa una paleta afín a la marca: ${colors || 'colores vivos'}.
+- Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
 
     const prompt = hasImages
-      ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista (no lo cambies ni lo inventes) sobre un fondo atractivo.
+      ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, sin reproducir sus etiquetas ni textos pequeños.
 ${designRules}`
       : designRules;
 
         const requestBody: Record<string, unknown> = {
       model: MODEL,
       prompt,
-      size: '1280x720',
+            size: '1024x1024',
       n: 1,
       response_format: 'b64_json',
       prompt_extend: true,
