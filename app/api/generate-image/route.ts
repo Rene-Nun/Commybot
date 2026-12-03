@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { Redis } from '@upstash/redis';
+import { createClient } from '@supabase/supabase-js';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
 
 const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
 const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/images/generations';
@@ -21,22 +26,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
 
-    // Rate limit simple (INCR + EXPIRE, sin scripts)
-    try {
-      const redis = getRedis();
-      const key = `ratelimit:${userId}`;
-      const count = await redis.incr(key);
-      if (count === 1) {
-        await redis.expire(key, 3600);
-      }
-      if (count > 3) {
-        return NextResponse.json(
-          { error: 'Has alcanzado el límite de generaciones. Intenta de nuevo en una hora.' },
-          { status: 429 }
-        );
-      }
-    } catch {
-      // si Upstash falla, dejamos pasar (fail-open)
+        // Rate limit: cuántos diseños hay en la última hora
+    const oneHourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+    const { data: recent, error: countError } = await supabase
+      .from('generations')
+      .select('id')
+      .eq('user_id', userId)
+      .gte('created_at', oneHourAgo);
+
+    if (!countError && (recent?.length ?? 0) >= 3) {
+      return NextResponse.json(
+        { error: 'Has alcanzado el límite de generaciones. Intenta de nuevo en una hora.' },
+        { status: 429 }
+      );
     }
 
     const body = await req.json();
