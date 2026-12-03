@@ -26,6 +26,7 @@ export async function POST(req: Request) {
 {
   "palette": ["#RRGGBB", "#RRGGBB", ...],
   "giro": "texto en español",
+  "name": "texto",
   "tone_of_voice": "texto en español",
   "font_family": "texto"
 }
@@ -33,6 +34,7 @@ export async function POST(req: Request) {
 Instrucciones:
 - "palette": entre 3 y 6 colores hex de los más representativos de TODOS los logos combinados, del más al menos dominante, en mayúsculas.
 - "giro": el tipo de negocio en español. Usa una de estas si aplica: Supermercado, Restaurante, Cafetería, Panadería, Tienda de ropa, Ferretería, Farmacia, Papelería, Florería, Barbería, Salón de belleza, Gimnasio. Si no estás seguro, usa "Otro".
+- "name": el nombre del negocio que aparece en el logo. Si no se lee claramente, devuelve "".
 - "tone_of_voice": el tono de la marca en español, de 2 a 4 palabras (ejemplos: "cercano y familiar", "moderno y juvenil", "serio y profesional").
 - "font_family": el nombre exacto de una fuente de Google Fonts que mejor combine con la tipografía del logo (ejemplos: "Poppins", "Montserrat", "Playfair Display", "Roboto").`;
 
@@ -100,9 +102,10 @@ Instrucciones:
       );
     }
 
-    return NextResponse.json({
+        return NextResponse.json({
       palette: Array.isArray(parsed.palette) ? parsed.palette.slice(0, 6) : [],
       giro: parsed.giro || 'Otro',
+      name: parsed.name || null,
       tone_of_voice: parsed.tone_of_voice || null,
       font_family: parsed.font_family || null,
     });
