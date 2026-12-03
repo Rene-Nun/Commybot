@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const system =
       'Eres un community manager experto para microempresas en México. Escribes copys cortos y efectivos para redes sociales.';
 
-    const user = `Crea 3 variantes de copy para esta publicación. Devuelve SOLO un JSON válido con este formato exacto:
+        const user = `Crea 3 variantes de copy para esta publicación. Devuelve SOLO un JSON válido con este formato exacto:
 {"variants": ["copy 1", "copy 2", "copy 3"]}
 
 Datos:
@@ -26,11 +26,15 @@ Datos:
 - Tono de marca: ${tone || 'cercano y confiable'}
 - Promoción a comunicar: ${context}
 
-Reglas:
-- Cada variante debe tener de 1 a 3 frases, con un gancho al inicio.
-- Español de México, listo para publicar, con 1-2 emojis máximo.
-- Incluye un llamado a la acción claro (ej: "visítanos", "pide el tuyo", "aprovecha hoy").
-- No inventes precios, fechas ni datos que no estén en el contexto.`;
+Reglas de calidad:
+- Estructura: gancho en la primera línea (dato curioso, pregunta o beneficio), luego 1-2 frases de apoyo, y un llamado a la acción claro al final.
+- Español de México, cercano y natural (tutea).
+- Máximo 300 caracteres por variante.
+- De 1 a 2 emojis máximo, solo si aportan.
+- Incluye de 3 a 5 hashtags relevantes al final.
+- 3 ángulos distintos: (1) urgencia/beneficio, (2) emoción/cercanía, (3) directo y concreto.
+- No inventes precios, fechas ni datos que no estén en el contexto.
+- Evita frases genéricas repetidas.`;
 
     const res = await fetch(DEEPSEEK_URL, {
       method: 'POST',
