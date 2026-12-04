@@ -594,8 +594,14 @@ export default function HomePage() {
             font_family: fontFamily,
           }),
         });
-        const compData = await compRes.json();
-        finalImage = compData.image || bgData.image;
+                const compData = await compRes.json();
+        if (compData.image) {
+          finalImage = compData.image;
+        } else {
+          setResultImageError(true);
+          setImageError(compData.error || 'Error en la composición');
+          finalImage = bgData.image;
+        }
       }
     } catch {
       setResultImageError(true);
