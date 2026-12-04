@@ -592,7 +592,7 @@ export default function HomePage() {
             headline,
             name,
             accent: palette[0],
-            logo: transparentLogos[0] || logos[0]?.preview,
+            logo: transparentLogos[0] || '',
             font_family: fontFamily,
           }),
         });
