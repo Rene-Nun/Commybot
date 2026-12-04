@@ -4,6 +4,7 @@
 import { useState, useRef, useEffect, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUser, SignOutButton } from '@clerk/nextjs';
+import { removeBackground } from '@imgly/background-removal';
 
 type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result' | 'brandkit' | 'designs';
 type Step = 1 | 2 | 3;
@@ -47,6 +48,14 @@ const fade = {
 const randomHex = () =>
   '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0');
 
+const blobToDataURL = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+
 // Copy por defecto (fijo para esta prueba)
 const generateCopy = (_ctx: string) =>
   'siempre es buen momento para un snack express😎';
@@ -81,7 +90,8 @@ export default function HomePage() {
   const [editingPalette, setEditingPalette] = useState(false);
     const [giro, setGiro] = useState<string>(DEFAULT_GIRO);
   const [editingGiro, setEditingGiro] = useState(false);
-    const [name, setName] = useState<string>('');
+      const [name, setName] = useState<string>('');
+  const [transparentLogos, setTransparentLogos] = useState<string[]>([]);
   const [toneOfVoice, setToneOfVoice] = useState<string | null>(null);
   const [fontFamily, setFontFamily] = useState<string | null>(null);
     const [extractError, setExtractError] = useState<string | null>(null);
@@ -167,7 +177,7 @@ export default function HomePage() {
 
       // Compone el texto sobre la imagen con canvas (texto perfecto y con diseño)
     // Compone el texto sobre la imagen con canvas (texto perfecto y con diseño)
-  const composeBanner = (bgDataUrl: string, headline: string, brandName: string, accentColor: string): Promise<string> => {
+    const composeBanner = (bgDataUrl: string, headline: string, brandName: string, accentColor: string, logoUrl?: string): Promise<string> => {
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
@@ -264,7 +274,20 @@ export default function HomePage() {
           lines.forEach((l, i) => outlined(l, 60, 110 + i * lh, 'italic 900 58px system-ui, -apple-system, sans-serif', accent));
         }
 
-        resolve(canvas.toDataURL('image/png'));
+                const finish = () => resolve(canvas.toDataURL('image/png'));
+        if (logoUrl) {
+          const logoImg = new Image();
+          logoImg.onload = () => {
+            const lh = 150;
+            const ratio = logoImg.naturalWidth / logoImg.naturalHeight || 1;
+            ctx.drawImage(logoImg, 40, 40, lh * ratio, lh);
+            finish();
+          };
+          logoImg.onerror = finish;
+          logoImg.src = logoUrl;
+        } else {
+          finish();
+        }
       };
       img.onerror = () => resolve(bgDataUrl);
       img.src = bgDataUrl;
@@ -312,7 +335,8 @@ export default function HomePage() {
           setPalette(b.palette);
         }
                         if (b.giro) setGiro(b.giro);
-        if (b.name) setName(b.name);
+                if (b.name) setName(b.name);
+        if (Array.isArray(b.transparent_logos)) setTransparentLogos(b.transparent_logos);
         if (b.tone_of_voice) setToneOfVoice(b.tone_of_voice);
         if (b.font_family) setFontFamily(b.font_family);
                 const savedLogos: string[] =
@@ -354,7 +378,8 @@ export default function HomePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-          logos: data?.logos ?? logos.map((l) => l.preview),
+                    logos: data?.logos ?? logos.map((l) => l.preview),
+          transparent_logos: transparentLogos,
           palette: data?.palette ?? palette,
           giro: data?.giro ?? giro,
           name: data?.name ?? name,
@@ -404,7 +429,7 @@ export default function HomePage() {
       (f) => f.type.startsWith('image/') && f.size <= MAX_FILE_MB * 1024 * 1024
     );
 
-  const addLogos = async (files: File[]) => {
+    const addLogos = async (files: File[]) => {
     setError(null);
     const valid = filterValid(files);
     if (valid.length < files.length)
@@ -412,6 +437,17 @@ export default function HomePage() {
     if (valid.length === 0) return;
     const newLogos = await readFiles(valid);
     setLogos((prev) => [...prev, ...newLogos]);
+
+    // Quitar el fondo de cada logo (se guarda en transparentLogos)
+    for (const logo of newLogos) {
+      try {
+        const blob = await removeBackground(logo.preview);
+        const dataUrl = await blobToDataURL(blob);
+        setTransparentLogos((prev) => [...prev, dataUrl]);
+      } catch {
+        // si falla, seguimos sin logo transparente
+      }
+    }
   };
 
   const addProductImages = async (files: File[]) => {
@@ -528,7 +564,7 @@ export default function HomePage() {
         finalImage = RESULT_IMAGE_PATH;
             } else {
         // Componer el texto con canvas
-                finalImage = await composeBanner(bgData.image, headline, name, palette[0]);
+                        finalImage = await composeBanner(bgData.image, headline, name, palette[0], transparentLogos[0]);
       }
     } catch {
       setResultImageError(true);
@@ -1557,6 +1593,30 @@ export default function HomePage() {
                 />
               </div>
 
+                            {/* Logos sin fondo */}
+              {transparentLogos.length > 0 && (
+                <div className="mb-6">
+                  <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                    Logos sin fondo ({transparentLogos.length})
+                  </p>
+                  <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+                    {transparentLogos.map((url, i) => (
+                      <div
+                        key={i}
+                        className="aspect-square overflow-hidden rounded-lg border border-neutral-200"
+                        style={{
+                          backgroundImage: 'repeating-conic-gradient(#eee 0 25%, #fff 0 50%)',
+                          backgroundSize: '16px 16px',
+                        }}
+                      >
+                        <img src={url} alt="" className="h-full w-full object-contain" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Logos */}
               <div className="mb-6">
                 <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-neutral-400">
                   Logos ({logos.length})
