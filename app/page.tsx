@@ -456,12 +456,14 @@ export default function HomePage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ logo: logo.preview }),
         });
-        const data = await res.json();
+                const data = await res.json();
         if (data.image) {
           setTransparentLogos((prev) => [...prev, data.image]);
+        } else {
+          setError('Quitar fondo falló: ' + (data.error || 'error desconocido'));
         }
-      } catch {
-        // si falla, seguimos sin logo transparente
+            } catch (e) {
+        setError('No se pudo quitar el fondo del logo: ' + (e instanceof Error ? e.message : 'error'));
       }
     }
   };
