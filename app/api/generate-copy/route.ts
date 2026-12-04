@@ -51,7 +51,7 @@ Reglas de calidad:
           { role: 'system', content: system },
           { role: 'user', content: user },
         ],
-        temperature: 0.8,
+        temperature: 1.15,
         max_tokens: 600,
       }),
     });
