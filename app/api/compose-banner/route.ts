@@ -3,7 +3,8 @@ import { auth } from '@clerk/nextjs/server';
 import { createClient } from '@supabase/supabase-js';
 import { createElement } from 'react';
 import { ImageResponse } from 'next/og';
-import { randomUUID } from 'crypto';
+
+export const runtime = 'edge';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -25,22 +26,34 @@ async function loadFont(fontFamily: string | null): Promise<{ name: string; data
     try {
       const res = await fetch(url);
       if (res.ok) return { name: fontFamily || slug, data: await res.arrayBuffer() };
-    } catch {
-      // intentar la siguiente
-    }
+    } catch {}
   }
   const res = await fetch('https://cdn.jsdelivr.net/npm/@fontsource/inter/files/inter-latin-700-normal.woff2');
-  if (res.ok) return { name: 'Inter', data: await res.arrayBuffer() };
-  return { name: 'Inter', data: new ArrayBuffer(0) };
+  if (!res.ok) throw new Error('No se pudo cargar la tipografía');
+  return { name: 'Inter', data: await res.arrayBuffer() };
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
-  if (!userId) {
-    return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
-  }
-
   try {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+
     const body = await req.json();
     const image: string = body.image || '';
     const headline: string = (body.headline || '').trim().slice(0, 60) || '¡Visítanos hoy!';
@@ -53,28 +66,29 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Falta la imagen de fondo' }, { status: 400 });
     }
 
-    // 1) Subir el fondo a Storage para tener URL estable
+    // Subir fondo a Storage (URL estable, compatible con Edge)
     const parts = image.split(';base64,');
     const base64 = parts[1] || '';
     const isJpg = (parts[0] || '').includes('jpeg') || (parts[0] || '').includes('jpg');
-    const buffer = Buffer.from(base64, 'base64');
-    const id = randomUUID();
+    const contentType = isJpg ? 'image/jpeg' : 'image/png';
     const ext = isJpg ? 'jpg' : 'png';
+    const id = crypto.randomUUID();
     const path = `banners/${userId}/${id}.${ext}`;
+    const bytes = base64ToBytes(base64);
+    const blob = new Blob([bytes], { type: contentType });
+
     const { error: uploadError } = await supabase.storage
       .from('banners')
-      .upload(path, buffer, { contentType: isJpg ? 'image/jpeg' : 'image/png' });
+      .upload(path, blob, { contentType });
     if (uploadError) {
-      return NextResponse.json({ error: uploadError.message }, { status: 500 });
+      return NextResponse.json({ error: `Upload: ${uploadError.message}` }, { status: 500 });
     }
     const { data: publicData } = supabase.storage.from('banners').getPublicUrl(path);
     const bgUrl = publicData.publicUrl;
 
-    // 2) Cargar la tipografía de marca
     const font = await loadFont(fontFamily);
     const layout = Math.floor(Math.random() * 3);
 
-    // 3) Componer
     const element = createElement(
       'div',
       {
@@ -113,15 +127,7 @@ export async function POST(req: Request) {
       !logo && brandName
         ? createElement(
             'div',
-            {
-              style: {
-                position: 'absolute',
-                top: 40,
-                left: 40,
-                fontSize: 28,
-                fontWeight: 700,
-              },
-            },
+            { style: { position: 'absolute', top: 40, left: 40, fontSize: 28, fontWeight: 700 } },
             brandName
           )
         : null,
@@ -154,9 +160,7 @@ export async function POST(req: Request) {
       fonts: [{ name: font.name, data: font.data, weight: 700, style: 'normal' }],
     });
 
-    const outBuffer = Buffer.from(await response.arrayBuffer());
-    const outBase64 = outBuffer.toString('base64');
-
+    const outBase64 = arrayBufferToBase64(await response.arrayBuffer());
     return NextResponse.json({ image: `data:image/png;base64,${outBase64}` });
   } catch (e) {
     return NextResponse.json(
