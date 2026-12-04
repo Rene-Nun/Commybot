@@ -4,7 +4,6 @@
 import { useState, useRef, useEffect, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUser, SignOutButton } from '@clerk/nextjs';
-import { removeBackground } from '@imgly/background-removal';
 
 type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result' | 'brandkit' | 'designs';
 type Step = 1 | 2 | 3;
