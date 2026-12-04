@@ -18,9 +18,9 @@ function fontSlug(name: string) {
 async function loadFont(fontFamily: string | null): Promise<{ name: string; data: ArrayBuffer }> {
   const slug = fontFamily ? fontSlug(fontFamily) : 'inter';
   const urls = [
-    `https://cdn.jsdelivr.net/npm/@fontsource/${slug}/files/${slug}-latin-800-normal.woff2`,
-    `https://cdn.jsdelivr.net/npm/@fontsource/${slug}/files/${slug}-latin-700-normal.woff2`,
-    `https://cdn.jsdelivr.net/npm/@fontsource/${slug}/files/${slug}-latin-400-normal.woff2`,
+    `https://cdn.jsdelivr.net/npm/@fontsource/${slug}/files/${slug}-latin-800-normal.woff`,
+    `https://cdn.jsdelivr.net/npm/@fontsource/${slug}/files/${slug}-latin-700-normal.woff`,
+    `https://cdn.jsdelivr.net/npm/@fontsource/${slug}/files/${slug}-latin-400-normal.woff`,
   ];
   for (const url of urls) {
     try {
@@ -28,7 +28,7 @@ async function loadFont(fontFamily: string | null): Promise<{ name: string; data
       if (res.ok) return { name: fontFamily || slug, data: await res.arrayBuffer() };
     } catch {}
   }
-  const res = await fetch('https://cdn.jsdelivr.net/npm/@fontsource/inter/files/inter-latin-700-normal.woff2');
+  const res = await fetch('https://cdn.jsdelivr.net/npm/@fontsource/inter/files/inter-latin-700-normal.woff');
   if (!res.ok) throw new Error('No se pudo cargar la tipografía');
   return { name: 'Inter', data: await res.arrayBuffer() };
 }
