@@ -68,7 +68,7 @@ Reglas:
 - NO AÑADAS texto, títulos, subtítulos ni letras nuevas a la imagen (el texto se coloca después por separado).
 - NO inventes precios, direcciones, teléfonos, horarios, nombres ni ningún dato.
 - Usa una paleta afín a la marca: ${colors || 'colores vivos'}.
-- Deja espacio libre (parte inferior o central) para colocar texto después.
+- No uses siempre un fondo liso ni dejes la parte inferior vacía: varía la composición, usa fondos completos y con profundidad.
 - Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
 
     const prompt = hasImages
