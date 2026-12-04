@@ -41,8 +41,9 @@ export async function POST(req: Request) {
       {
         user_id: userId,
         logo_url: logos[0] ?? null,
-        logos,
-                palette: body.palette ?? [],
+                logos,
+        transparent_logos: body.transparent_logos ?? [],
+        palette: body.palette ?? [],
         giro: body.giro ?? null,
         name: body.name ?? null,
         tone_of_voice: body.tone_of_voice ?? null,
