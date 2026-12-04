@@ -2,7 +2,6 @@ import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 
 const REPLICATE_API_TOKEN = process.env.REPLICATE_API_TOKEN!;
-const MODEL = 'cjwbw/rembg';
 
 export async function POST(req: Request) {
   const { userId } = await auth();
@@ -17,41 +16,51 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Falta el logo' }, { status: 400 });
     }
 
-    // 1) Crear la predicción
-    const createRes = await fetch(
-      `https://api.replicate.com/v1/models/${MODEL}/predictions`,
-      {
+    // Crear predicción (reintenta si hay límite de peticiones)
+    let res: Response = new Response(null, { status: 500 });
+    let lastError = '';
+    for (let intento = 0; intento < 3; intento++) {
+      res = await fetch('https://api.replicate.com/v1/predictions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${REPLICATE_API_TOKEN}`,
+          Prefer: 'wait',
         },
-        body: JSON.stringify({ input: { image: logo } }),
+        body: JSON.stringify({
+          model: 'cjwbw/rembg',
+          input: { image: logo },
+        }),
+      });
+      if (res.ok) break;
+      lastError = await res.text();
+      if (res.status === 429) {
+        await new Promise((r) => setTimeout(r, 12000));
+        continue;
       }
-    );
+      break;
+    }
 
-    if (!createRes.ok) {
-      const errText = await createRes.text();
+    if (!res.ok) {
       return NextResponse.json(
-        { error: `Replicate: ${createRes.status}: ${errText.slice(0, 300)}` },
+        { error: `Replicate: ${res.status}: ${lastError.slice(0, 300)}` },
         { status: 502 }
       );
     }
 
-    const prediction = await createRes.json();
-    const pollUrl = prediction?.urls?.get;
-    let outputUrl = prediction?.output;
+    const data = await res.json();
+    let output = data?.output;
 
-    // 2) Esperar a que termine (polling)
-    if (!outputUrl && pollUrl) {
+    // Si aún no terminó, hacer polling
+    if (!output && data?.urls?.get) {
       for (let i = 0; i < 20; i++) {
         await new Promise((r) => setTimeout(r, 1500));
-        const pollRes = await fetch(pollUrl, {
+        const pollRes = await fetch(data.urls.get, {
           headers: { Authorization: `Bearer ${REPLICATE_API_TOKEN}` },
         });
         const pollData = await pollRes.json();
         if (pollData?.status === 'succeeded') {
-          outputUrl = pollData.output;
+          output = pollData.output;
           break;
         }
         if (pollData?.status === 'failed' || pollData?.status === 'canceled') {
@@ -60,13 +69,11 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!outputUrl) {
-      return NextResponse.json({ error: 'No se obtuvo resultado' }, { status: 502 });
+    if (!output) {
+      return NextResponse.json({ error: 'Sin resultado de Replicate' }, { status: 502 });
     }
 
-    const url = Array.isArray(outputUrl) ? outputUrl[0] : outputUrl;
-
-    // 3) Descargar el PNG transparente
+    const url = Array.isArray(output) ? output[0] : output;
     const imgRes = await fetch(url);
     if (!imgRes.ok) {
       return NextResponse.json({ error: 'No se pudo descargar la imagen' }, { status: 502 });
