@@ -1,8 +1,8 @@
-import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
+import { NextResponse } from 'next/server';
 
-const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
-const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/images/generations';
+const REPLICATE_API_TOKEN = process.env.REPLICATE_API_TOKEN!;
+const MODEL = 'cjwbw/rembg';
 
 export async function POST(req: Request) {
   const { userId } = await auth();
@@ -17,35 +17,56 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Falta el logo' }, { status: 400 });
     }
 
-    const res = await fetch(DASHSCOPE_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${DASHSCOPE_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: 'qwen-image-2.1-pro',
-        prompt: 'Quita el fondo de este logo y hazlo totalmente transparente. Conserva solo el logo, nítido.',
-        image: logo,
-        response_format: 'url',
-        n: 1,
-      }),
-    });
+    // 1) Crear la predicción
+    const createRes = await fetch(
+      `https://api.replicate.com/v1/models/${MODEL}/predictions`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${REPLICATE_API_TOKEN}`,
+        },
+        body: JSON.stringify({ input: { image: logo } }),
+      }
+    );
 
-    if (!res.ok) {
-      const errText = await res.text();
+    if (!createRes.ok) {
+      const errText = await createRes.text();
       return NextResponse.json(
-        { error: `Qwen respondió ${res.status}: ${errText.slice(0, 300)}` },
+        { error: `Replicate: ${createRes.status}: ${errText.slice(0, 300)}` },
         { status: 502 }
       );
     }
 
-    const data = await res.json();
-    const url = data?.data?.[0]?.url;
-    if (!url) {
-      return NextResponse.json({ error: 'Qwen no devolvió imagen' }, { status: 502 });
+    const prediction = await createRes.json();
+    const pollUrl = prediction?.urls?.get;
+    let outputUrl = prediction?.output;
+
+    // 2) Esperar a que termine (polling)
+    if (!outputUrl && pollUrl) {
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const pollRes = await fetch(pollUrl, {
+          headers: { Authorization: `Bearer ${REPLICATE_API_TOKEN}` },
+        });
+        const pollData = await pollRes.json();
+        if (pollData?.status === 'succeeded') {
+          outputUrl = pollData.output;
+          break;
+        }
+        if (pollData?.status === 'failed' || pollData?.status === 'canceled') {
+          return NextResponse.json({ error: 'Replicate falló' }, { status: 502 });
+        }
+      }
     }
 
+    if (!outputUrl) {
+      return NextResponse.json({ error: 'No se obtuvo resultado' }, { status: 502 });
+    }
+
+    const url = Array.isArray(outputUrl) ? outputUrl[0] : outputUrl;
+
+    // 3) Descargar el PNG transparente
     const imgRes = await fetch(url);
     if (!imgRes.ok) {
       return NextResponse.json({ error: 'No se pudo descargar la imagen' }, { status: 502 });
