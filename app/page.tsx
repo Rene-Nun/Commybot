@@ -98,6 +98,7 @@ export default function HomePage() {
   const [designs, setDesigns] = useState<{ id: string; image_url: string; copy: string[]; created_at: string }[]>([]);
 
   const [resultImage, setResultImage] = useState<string | null>(null);
+  const layoutTick = useRef(0);
     const [resultImageError, setResultImageError] = useState(false);
     const [imageError, setImageError] = useState<string | null>(null);
   const [paywall, setPaywall] = useState(false);
@@ -593,6 +594,7 @@ export default function HomePage() {
             name,
             accent: palette[0],
             logo: transparentLogos[0] || '',
+            variant: layoutTick.current++,
             font_family: fontFamily,
           }),
         });
