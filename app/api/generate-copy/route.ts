@@ -27,7 +27,9 @@ Datos:
 - Promoción a comunicar: ${context}
 
 Reglas de calidad:
-- "headline": un titular corto y pegadizo (3 a 7 palabras) para poner DENTRO de la imagen del banner. NO repitas el contexto tal cual; créalo como gancho.
+- "headline": de 3 a 6 palabras, máximo 38 caracteres, para poner DENTRO del banner. Debe ser un gancho concreto (beneficio o deseo), no una descripción ni el nombre del producto.
+- El headline se muestra en 2 líneas grandes: escríbelo de forma que las dos mitades se entiendan por separado y que el final sea la palabra con más fuerza.
+- Prohibido: "descubre", "no te pierdas", "lo mejor está por venir", signos de exclamación dobles y emojis dentro del headline.
 - Estructura del copy: gancho en la primera línea (dato curioso, pregunta o beneficio), luego 1-2 frases de apoyo, y un llamado a la acción claro al final.
 - Español de México, cercano y natural (tutea).
 - Máximo 300 caracteres por variante.
