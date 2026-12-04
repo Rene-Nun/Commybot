@@ -58,6 +58,15 @@ export async function POST(req: Request) {
     }
 
     const colors = palette.slice(0, 4).join(', ');
+    const ART = [
+      'Foto real de producto en un entorno cotidiano, luz natural cálida, poca profundidad de campo.',
+      'Producto recortado sobre fondo de color plano de la marca, con sombra suave y aire alrededor.',
+      'Estudio minimalista: fondo degradado, producto centrado, luz lateral marcada.',
+      'Escena lifestyle: persona usando o disfrutando el producto, movimiento natural.',
+      'Composición plana desde arriba (flat lay) con el producto y elementos de apoyo.',
+      'Fondo texturizado (papel, tela, concreto) con el producto en primer plano y alto contraste.',
+    ];
+    const artDirection = ART[Math.floor(Math.random() * ART.length)];
     const hasImages = images.length > 0;
                 const businessName = body.name || '';
 
@@ -68,6 +77,7 @@ Reglas:
 - NO AÑADAS texto, títulos, subtítulos ni letras nuevas a la imagen (el texto se coloca después por separado).
 - NO inventes precios, direcciones, teléfonos, horarios, nombres ni ningún dato.
 - Usa una paleta afín a la marca: ${colors || 'colores vivos'}.
+- Dirección de arte para esta pieza: ${artDirection}
 - No uses siempre un fondo liso ni dejes la parte inferior vacía: varía la composición, usa fondos completos y con profundidad.
 - Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
 
