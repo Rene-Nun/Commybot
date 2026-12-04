@@ -580,9 +580,22 @@ export default function HomePage() {
         setImageError(bgData.error || 'No pudimos generar tu imagen.');
         if (bgRes.status === 402) setPaywall(true);
         finalImage = RESULT_IMAGE_PATH;
-            } else {
-        // Componer el texto con canvas
-                        finalImage = await composeBanner(bgData.image, headline, name, palette[0], transparentLogos[0]);
+             } else {
+        // Componer con Satori (texto profesional)
+        const compRes = await fetch('/api/compose-banner', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: bgData.image,
+            headline,
+            name,
+            accent: palette[0],
+            logo: transparentLogos[0] || logos[0]?.preview,
+            font_family: fontFamily,
+          }),
+        });
+        const compData = await compRes.json();
+        finalImage = compData.image || bgData.image;
       }
     } catch {
       setResultImageError(true);
