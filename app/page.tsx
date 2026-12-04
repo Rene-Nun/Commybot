@@ -466,23 +466,7 @@ export default function HomePage() {
     }
   };
 
-        // Quitar el fondo de cada logo (en el servidor)
-    for (const logo of newLogos) {
-      try {
-        const res = await fetch('/api/remove-bg', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ logo: logo.preview }),
-        });
-        const data = await res.json();
-        if (data.image) {
-          setTransparentLogos((prev) => [...prev, data.image]);
-        }
-      } catch {
-        // si falla, seguimos sin logo transparente
-      }
-    }
-  };
+      
 
   const addProductImages = async (files: File[]) => {
     setError(null);
