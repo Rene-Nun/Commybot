@@ -221,17 +221,15 @@ export default function HomePage() {
           ctx.fillText(text, x, y);
         };
 
-        // Nombre (badge con color de marca)
-        if (brandName) {
+                // Nombre simple (solo si no hay logo)
+        if (brandName && !logoUrl) {
           ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
-          const w = ctx.measureText(brandName).width + 40;
-          ctx.fillStyle = 'rgba(0,0,0,0.55)';
-          ctx.fillRect(32, 32, w, 50);
-          ctx.fillStyle = accent;
-          ctx.fillRect(32, 32, 8, 50);
           ctx.fillStyle = 'white';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(brandName, 54, 58);
+          ctx.shadowColor = 'rgba(0,0,0,0.6)';
+          ctx.shadowBlur = 8;
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(brandName, 40, 60);
+          ctx.shadowBlur = 0;
         }
 
         if (layout === 0) {
@@ -276,10 +274,15 @@ export default function HomePage() {
                 const finish = () => resolve(canvas.toDataURL('image/png'));
         if (logoUrl) {
           const logoImg = new Image();
-          logoImg.onload = () => {
-            const lh = 150;
-            const ratio = logoImg.naturalWidth / logoImg.naturalHeight || 1;
-            ctx.drawImage(logoImg, 40, 40, lh * ratio, lh);
+                    logoImg.onload = () => {
+            const maxW = 280;
+            const maxH = 150;
+            let w = logoImg.naturalWidth;
+            let h = logoImg.naturalHeight;
+            const scale = Math.min(maxW / w, maxH / h, 1);
+            w = w * scale;
+            h = h * scale;
+            ctx.drawImage(logoImg, 40, 40, w, h);
             finish();
           };
           logoImg.onerror = finish;
@@ -928,7 +931,44 @@ export default function HomePage() {
                     exit={{ opacity: 0, height: 0 }}
                     className="mb-6 overflow-hidden"
                   >
-                    <div className="space-y-4">
+                                        <div className="space-y-4">
+                      {/* Nombre */}
+                      <div>
+                        <span className="mb-2 block text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                          Nombre del negocio
+                        </span>
+                        <input
+                          type="text"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="Ej. Tacos El Güero"
+                          className="w-full rounded-lg border border-neutral-200 px-4 py-3 text-sm outline-none focus:border-black"
+                        />
+                      </div>
+
+                      {/* Logos sin fondo */}
+                      {transparentLogos.length > 0 && (
+                        <div>
+                          <span className="mb-2 block text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                            Logos sin fondo ({transparentLogos.length})
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {transparentLogos.map((url, i) => (
+                              <div
+                                key={i}
+                                className="h-16 w-16 overflow-hidden rounded-lg border border-neutral-200"
+                                style={{
+                                  backgroundImage: 'repeating-conic-gradient(#eee 0 25%, #fff 0 50%)',
+                                  backgroundSize: '16px 16px',
+                                }}
+                              >
+                                <img src={url} alt="" className="h-full w-full object-contain" />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Paleta */}
                       <div>
                         <div className="mb-2 flex items-center justify-between">
