@@ -24,10 +24,10 @@ export async function POST(req: Request) {
         Authorization: `Bearer ${DASHSCOPE_API_KEY}`,
       },
       body: JSON.stringify({
-        model: 'qwen-image-3.0-pro',
-        prompt: 'Quita el fondo de este logo. Haz el fondo totalmente transparente. Conserva solo el logo, nítido y sin cambios.',
+        model: 'qwen-image-2.1-pro',
+        prompt: 'Quita el fondo de este logo y hazlo totalmente transparente. Conserva solo el logo, nítido.',
         image: logo,
-        response_format: 'b64_json',
+        response_format: 'url',
         n: 1,
       }),
     });
@@ -41,12 +41,19 @@ export async function POST(req: Request) {
     }
 
     const data = await res.json();
-    const b64 = data?.data?.[0]?.b64_json;
-    if (!b64) {
+    const url = data?.data?.[0]?.url;
+    if (!url) {
       return NextResponse.json({ error: 'Qwen no devolvió imagen' }, { status: 502 });
     }
 
-    return NextResponse.json({ image: `data:image/png;base64,${b64}` });
+    const imgRes = await fetch(url);
+    if (!imgRes.ok) {
+      return NextResponse.json({ error: 'No se pudo descargar la imagen' }, { status: 502 });
+    }
+    const buffer = Buffer.from(await imgRes.arrayBuffer());
+    const base64 = buffer.toString('base64');
+
+    return NextResponse.json({ image: `data:image/png;base64,${base64}` });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
