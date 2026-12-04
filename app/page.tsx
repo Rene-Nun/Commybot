@@ -132,6 +132,14 @@ export default function HomePage() {
     return () => clearInterval(interval);
   }, [view, logos.length]);
 
+    // Guarda los logos transparentes cuando se generan
+  useEffect(() => {
+    if (transparentLogos.length > 0) {
+      saveBrand();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transparentLogos.length]);
+
   // Carga los diseños guardados al abrir "Mis diseños"
   useEffect(() => {
     if (view !== 'designs') return;
@@ -437,8 +445,26 @@ export default function HomePage() {
     if (valid.length < files.length)
       setError('Algunos archivos fueron ignorados (formato no válido o > 5MB).');
     if (valid.length === 0) return;
-    const newLogos = await readFiles(valid);
+        const newLogos = await readFiles(valid);
     setLogos((prev) => [...prev, ...newLogos]);
+
+    // Quitar el fondo de cada logo (Replicate)
+    for (const logo of newLogos) {
+      try {
+        const res = await fetch('/api/remove-bg', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ logo: logo.preview }),
+        });
+        const data = await res.json();
+        if (data.image) {
+          setTransparentLogos((prev) => [...prev, data.image]);
+        }
+      } catch {
+        // si falla, seguimos sin logo transparente
+      }
+    }
+  };
 
         // Quitar el fondo de cada logo (en el servidor)
     for (const logo of newLogos) {
