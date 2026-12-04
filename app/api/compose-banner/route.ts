@@ -14,8 +14,31 @@ const supabase = createClient(
 const h = createElement;
 const INK = '#111111';
 const WHITE = '#FFFFFF';
+const PAPER = '#F7F5F2';
 
-/* ---------- 1. Tipografías: ahora carga 400 (texto) y 800 (títulos) ---------- */
+// 10 plantillas. text = dónde va el texto · mode = cómo se trata · logo = dónde va el logo
+const LAYOUTS = [
+  { text: 'bl', mode: 'plain', logo: 'tr' },
+  { text: 'br', mode: 'plain', logo: 'bl' },
+  { text: 'bl', mode: 'band', logo: 'band' },
+  { text: 'br', mode: 'band', logo: 'band' },
+  { text: 'br', mode: 'box', logo: 'tl' },
+  { text: 'center', mode: 'box', logo: 'tl' },
+  { text: 'tl', mode: 'box', logo: 'br' },
+  { text: 'bl', mode: 'poster', logo: 'tr' },
+  { text: 'tl', mode: 'top', logo: 'bl' },
+  { text: 'center', mode: 'plain', logo: 'tl' },
+];
+
+const ZONE: Record<string, Record<string, any>> = {
+  bl: { left: 64, bottom: 64 },
+  br: { right: 64, bottom: 64 },
+  tl: { left: 64, top: 72 },
+  tr: { right: 64, top: 72 },
+  center: { left: 72, right: 72, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
+};
+
+/* ---------- tipografías ---------- */
 
 function fontSlug(name: string) {
   return name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
@@ -51,7 +74,7 @@ async function loadFont(family: string | null) {
   return { name, display, body };
 }
 
-/* ---------- 2. Utilidades de color y de partir el titular ---------- */
+/* ---------- utilidades ---------- */
 
 function rgb(hex: string) {
   const clean = (hex || '').replace('#', '');
@@ -97,14 +120,12 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(bin);
 }
 
-/* ---------- 3. Composición ---------- */
+/* ---------- composición ---------- */
 
 export async function POST(req: Request) {
   try {
     const { userId } = await auth();
-    if (!userId) {
-      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
-    }
+    if (!userId) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
     const body = await req.json();
     const image: string = body.image || '';
@@ -114,42 +135,41 @@ export async function POST(req: Request) {
     const logo: string = body.logo || '';
     const fontFamily: string | null = body.font_family || null;
 
-    if (!image) {
-      return NextResponse.json({ error: 'Falta la imagen de fondo' }, { status: 400 });
-    }
+    if (!image) return NextResponse.json({ error: 'Falta la imagen de fondo' }, { status: 400 });
 
-    // Subir fondo a Storage (URL estable, compatible con Edge)
     const parts = image.split(';base64,');
     const base64 = parts[1] || '';
     const isJpg = (parts[0] || '').includes('jpeg') || (parts[0] || '').includes('jpg');
     const contentType = isJpg ? 'image/jpeg' : 'image/png';
     const ext = isJpg ? 'jpg' : 'png';
-    const id = crypto.randomUUID();
-    const path = `banners/${userId}/${id}.${ext}`;
-    const bytes = base64ToBytes(base64);
-    const buffer = bytes.buffer as ArrayBuffer;
+    const path = `banners/${userId}/${crypto.randomUUID()}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from('banners')
-      .upload(path, buffer, { contentType });
+      .upload(path, base64ToBytes(base64).buffer as ArrayBuffer, { contentType });
     if (uploadError) {
       return NextResponse.json({ error: `Upload: ${uploadError.message}` }, { status: 500 });
     }
-    const { data: publicData } = supabase.storage.from('banners').getPublicUrl(path);
-    const bgUrl = publicData.publicUrl;
+    const bgUrl = supabase.storage.from('banners').getPublicUrl(path).data.publicUrl;
 
     const font = await loadFont(fontFamily);
 
-    const lines = splitTitle(headline);
-    const t0 = lines[0];
-    const t1 = lines[1] || '';
-    const twoLines = t1.length > 0;
-    const longest = Math.max(t0.length, t1.length);
-
+    const t = splitTitle(headline);
+    const twoLines = !!t[1];
+    const longest = Math.max(t[0].length, (t[1] || '').length, 1);
     const bright = brightness(accent);
-    const onAccent = bright > 150 ? INK : WHITE;        // texto encima de la barra de color
-    const accentOnPhoto = bright < 90 ? WHITE : accent; // acento legible sobre foto
-    const titleSize = twoLines ? (longest > 16 ? 64 : 76) : 88;
+    const onAccent = bright > 150 ? INK : WHITE;
+    const accentOnPhoto = bright < 90 ? WHITE : accent;
+
+    const idx = Math.abs(Number(body.variant) || 0) % LAYOUTS.length;
+    const cfg = LAYOUTS[idx];
+    const align = (cfg.text === 'br' ? 'right' : cfg.text === 'center' ? 'center' : 'left') as
+      | 'left'
+      | 'right'
+      | 'center';
+
+    const sizeFor = (available: number) =>
+      Math.max(44, Math.min(88, Math.floor(available / longest / 0.56)));
 
     const root = {
       width: '100%',
@@ -163,320 +183,257 @@ export async function POST(req: Request) {
       color: WHITE,
     };
 
-    // Logo: sin tarjeta blanca. Caja con proporción fija y recorte contenido.
-    const logoTop = logo
-      ? h(
-          'div',
-          { style: { position: 'absolute' as const, top: 40, left: 56, display: 'flex' } },
-          h('img', { src: logo, style: { width: 210, height: 64, objectFit: 'contain' as const } })
-        )
-      : null;
+    const logoImg = (w: number, hh: number) =>
+      h('img', { src: logo, style: { width: w, height: hh, objectFit: 'contain' as const } });
 
-    const logoBottom = logo
-      ? h(
-          'div',
-          { style: { position: 'absolute' as const, bottom: 56, left: 64, display: 'flex' } },
-          h('img', { src: logo, style: { width: 210, height: 64, objectFit: 'contain' as const } })
-        )
-      : null;
-
-    const kicker = brandName
-      ? h(
-          'div',
-          {
-            style: {
-              display: 'flex',
-              fontSize: 21,
-              fontWeight: 700,
-              letterSpacing: 6,
-              textTransform: 'uppercase' as const,
-            },
-          },
-          brandName
-        )
-      : null;
-
-    // A — Editorial: texto abajo izquierda, degradado (no caja negra)
-    const layoutA = h(
-      'div',
-      { style: root },
-      h('div', {
-        style: {
-          position: 'absolute' as const,
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          display: 'flex',
-          backgroundImage:
-            'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.55) 36%, rgba(0,0,0,0) 66%)',
-        },
-      }),
-      logoTop,
-      h(
-        'div',
-        {
-          style: {
-            position: 'absolute' as const,
-            left: 64,
-            right: 64,
-            bottom: 64,
-            display: 'flex',
-            flexDirection: 'column' as const,
-            gap: 18,
-          },
-        },
-        h('div', {
-          style: {
-            display: 'flex',
-            width: 72,
-            height: 6,
-            backgroundColor: accent,
-            borderRadius: 99,
-          },
-        }),
-        !logo && kicker
-          ? h('div', { style: { display: 'flex', opacity: 0.75 } }, kicker)
-          : null,
-        h(
-          'div',
-          {
-            style: {
-              display: 'flex',
-              fontSize: titleSize,
-              fontWeight: 800,
-              lineHeight: 1.02,
-              letterSpacing: -1,
-              color: WHITE,
-            },
-          },
-          t0
-        ),
-        t1
-          ? h(
+    const logoCorner = (zone: string) =>
+      logo && zone !== 'band'
+        ? h(
+            'div',
+            { style: { position: 'absolute' as const, display: 'flex', ...(ZONE[zone] || ZONE.tl) } },
+            h(
               'div',
               {
                 style: {
                   display: 'flex',
-                  fontSize: titleSize,
-                  fontWeight: 800,
-                  lineHeight: 1.02,
-                  letterSpacing: -1,
-                  color: accentOnPhoto,
+                  padding: 16,
+                  backgroundImage:
+                    'linear-gradient(135deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0) 72%)',
                 },
               },
-              t1
+              logoImg(190, 58)
             )
-          : null
-      )
-    );
+          )
+        : null;
 
-    // B — Cartel: panel sólido del color de marca (no fondo oscuro)
-    const layoutB = h(
-      'div',
-      { style: root },
-      logoTop,
+    const kickerEl = (color: string, opacity = 0.75) =>
+      brandName
+        ? h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                fontSize: 19,
+                fontWeight: 700,
+                letterSpacing: 5,
+                textTransform: 'uppercase' as const,
+                color,
+                opacity,
+              },
+            },
+            brandName
+          )
+        : null;
+
+    const titleEl = (size: number, c1: string, c2: string) => [
       h(
         'div',
         {
           style: {
-            position: 'absolute' as const,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 400,
             display: 'flex',
-            flexDirection: 'column' as const,
-            justifyContent: 'center',
-            gap: 14,
-            padding: '0 64px',
-            backgroundColor: accent,
+            fontSize: size,
+            fontWeight: 800,
+            lineHeight: 1.02,
+            letterSpacing: -1,
+            color: c1,
+            textAlign: align,
           },
         },
-        kicker
-          ? h('div', { style: { display: 'flex', opacity: 0.7, color: onAccent } }, kicker)
-          : null,
+        t[0]
+      ),
+      t[1]
+        ? h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                fontSize: size,
+                fontWeight: 800,
+                lineHeight: 1.02,
+                letterSpacing: -1,
+                color: c2,
+                textAlign: align,
+              },
+            },
+            t[1]
+          )
+        : null,
+    ];
+
+    const alignItems = align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start';
+
+    let element: any;
+
+    if (cfg.mode === 'band') {
+      const col = h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            flexDirection: 'column' as const,
+            gap: 8,
+            flex: 1,
+            alignItems,
+          },
+        },
+        kickerEl('rgba(17,17,17,0.45)', 1),
+        ...titleEl(sizeFor(640), INK, INK)
+      );
+      const bar = h('div', {
+        style: { display: 'flex', width: 10, height: 140, backgroundColor: accent, borderRadius: 99 },
+      });
+      const kids = cfg.text === 'br' ? [col, logo ? logoImg(150, 110) : null, bar] : [bar, logo ? logoImg(150, 110) : null, col];
+      element = h(
+        'div',
+        { style: root },
         h(
           'div',
           {
             style: {
+              position: 'absolute' as const,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 300,
               display: 'flex',
-              fontSize: twoLines ? 66 : 78,
-              fontWeight: 800,
-              lineHeight: 1.02,
-              letterSpacing: -1,
-              color: onAccent,
+              alignItems: 'center',
+              gap: 30,
+              padding: '0 56px',
+              backgroundColor: PAPER,
             },
           },
-          t0
-        ),
-        t1
-          ? h(
-              'div',
-              {
-                style: {
-                  display: 'flex',
-                  fontSize: twoLines ? 66 : 78,
-                  fontWeight: 800,
-                  lineHeight: 1.02,
-                  letterSpacing: -1,
-                  color: onAccent,
-                  opacity: 0.85,
-                },
-              },
-              t1
-            )
-          : null
-      )
-    );
-
-    // C — Franja clara: barra de acento + logo + texto oscuro
-    const layoutC = h(
-      'div',
-      { style: root },
-      h(
+          ...kids
+        )
+      );
+    } else if (cfg.mode === 'poster') {
+      element = h(
         'div',
-        {
-          style: {
-            position: 'absolute' as const,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 300,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 32,
-            padding: '0 56px',
-            backgroundColor: '#F7F5F2',
-          },
-        },
-        h('div', {
-          style: { display: 'flex', width: 10, height: 140, backgroundColor: accent, borderRadius: 99 },
-        }),
-        logo
-          ? h('img', { src: logo, style: { width: 150, height: 110, objectFit: 'contain' as const } })
-          : null,
+        { style: root },
+        logoCorner(cfg.logo),
         h(
           'div',
-          { style: { display: 'flex', flexDirection: 'column' as const, flex: 1, gap: 8 } },
-          brandName
-            ? h(
-                'div',
-                {
-                  style: {
-                    display: 'flex',
-                    fontSize: 18,
-                    fontWeight: 700,
-                    letterSpacing: 5,
-                    textTransform: 'uppercase' as const,
-                    color: 'rgba(17,17,17,0.45)',
-                  },
-                },
-                brandName
-              )
-            : null,
+          {
+            style: {
+              position: 'absolute' as const,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 400,
+              display: 'flex',
+              flexDirection: 'column' as const,
+              justifyContent: 'center',
+              gap: 12,
+              padding: '0 64px',
+              backgroundColor: accent,
+            },
+          },
+          kickerEl(onAccent),
+          ...titleEl(sizeFor(860), onAccent, onAccent)
+        )
+      );
+    } else if (cfg.mode === 'box') {
+      element = h(
+        'div',
+        { style: root },
+        logoCorner(cfg.logo),
+        h(
+          'div',
+          { style: { position: 'absolute' as const, display: 'flex', ...ZONE[cfg.text] } },
           h(
             'div',
             {
               style: {
                 display: 'flex',
-                fontSize: twoLines ? 50 : 60,
-                fontWeight: 800,
-                lineHeight: 1.05,
-                letterSpacing: -1,
-                color: INK,
+                flexDirection: 'column' as const,
+                gap: 10,
+                backgroundColor: accent,
+                padding: '36px 40px',
+                borderRadius: cfg.text === 'center' ? 26 : 2,
+                maxWidth: 780,
               },
             },
-            t0
-          ),
-          t1
-            ? h(
-                'div',
-                {
-                  style: {
-                    display: 'flex',
-                    fontSize: twoLines ? 50 : 60,
-                    fontWeight: 800,
-                    lineHeight: 1.05,
-                    letterSpacing: -1,
-                    color: INK,
-                  },
-                },
-                t1
-              )
-            : null
+            kickerEl(onAccent),
+            ...titleEl(sizeFor(640), onAccent, onAccent)
+          )
         )
-      )
-    );
-
-    // D — Superior: titular arriba, logo abajo
-    const layoutD = h(
-      'div',
-      { style: root },
-      h('div', {
-        style: {
-          position: 'absolute' as const,
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 520,
-          display: 'flex',
-          backgroundImage:
-            'linear-gradient(to bottom, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.45) 45%, rgba(0,0,0,0) 100%)',
-        },
-      }),
-      h(
+      );
+    } else if (cfg.mode === 'top') {
+      element = h(
         'div',
-        {
+        { style: root },
+        h('div', {
           style: {
             position: 'absolute' as const,
-            left: 64,
-            right: 64,
-            top: 76,
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 520,
             display: 'flex',
-            flexDirection: 'column' as const,
-            gap: 16,
+            backgroundImage:
+              'linear-gradient(to bottom, rgba(0,0,0,0.90) 0%, rgba(0,0,0,0.40) 45%, rgba(0,0,0,0) 100%)',
           },
-        },
-        h('div', {
-          style: { display: 'flex', width: 72, height: 6, backgroundColor: accent, borderRadius: 99 },
         }),
         h(
           'div',
           {
             style: {
+              position: 'absolute' as const,
               display: 'flex',
-              fontSize: titleSize,
-              fontWeight: 800,
-              lineHeight: 1.02,
-              letterSpacing: -1,
-              color: WHITE,
+              flexDirection: 'column' as const,
+              gap: 14,
+              maxWidth: 820,
+              ...ZONE.tl,
             },
           },
-          t0
+          h('div', {
+            style: { display: 'flex', width: 72, height: 6, backgroundColor: accent, borderRadius: 99 },
+          }),
+          ...titleEl(sizeFor(820), WHITE, accentOnPhoto)
         ),
-        t1
-          ? h(
-              'div',
-              {
-                style: {
-                  display: 'flex',
-                  fontSize: titleSize,
-                  fontWeight: 800,
-                  lineHeight: 1.02,
-                  letterSpacing: -1,
-                  color: accentOnPhoto,
-                },
-              },
-              t1
-            )
-          : null
-      ),
-      logoBottom
-    );
-
-    const layout = Math.floor(Math.random() * 4);
-    const element = [layoutA, layoutB, layoutC, layoutD][layout];
+        logoCorner('bl')
+      );
+    } else {
+      const dir = cfg.text === 'tl' ? 'top' : cfg.text === 'center' ? 'both' : 'bottom';
+      const scrim =
+        dir === 'bottom'
+          ? 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.42) 44%, rgba(0,0,0,0) 74%)'
+          : dir === 'top'
+          ? 'linear-gradient(to bottom, rgba(0,0,0,0.90) 0%, rgba(0,0,0,0.35) 46%, rgba(0,0,0,0) 100%)'
+          : 'linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.10) 45%, rgba(0,0,0,0.72) 100%)';
+      element = h(
+        'div',
+        { style: root },
+        h('div', {
+          style: {
+            position: 'absolute' as const,
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            display: 'flex',
+            backgroundImage: scrim,
+          },
+        }),
+        logoCorner(cfg.logo),
+        h(
+          'div',
+          {
+            style: {
+              position: 'absolute' as const,
+              display: 'flex',
+              flexDirection: 'column' as const,
+              gap: 14,
+              ...ZONE[cfg.text],
+              alignItems,
+            },
+          },
+          h('div', {
+            style: { display: 'flex', width: 72, height: 6, backgroundColor: accent, borderRadius: 99 },
+          }),
+          ...titleEl(sizeFor(cfg.text === 'center' ? 840 : 880), WHITE, accentOnPhoto)
+        )
+      );
+    }
 
     const response = new ImageResponse(element, {
       width: 1024,
@@ -488,8 +445,9 @@ export async function POST(req: Request) {
       ],
     });
 
-    const outBase64 = arrayBufferToBase64(await response.arrayBuffer());
-    return NextResponse.json({ image: `data:image/png;base64,${outBase64}` });
+    return NextResponse.json({
+      image: `data:image/png;base64,${arrayBufferToBase64(await response.arrayBuffer())}`,
+    });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
