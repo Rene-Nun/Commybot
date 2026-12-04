@@ -437,12 +437,18 @@ export default function HomePage() {
     const newLogos = await readFiles(valid);
     setLogos((prev) => [...prev, ...newLogos]);
 
-    // Quitar el fondo de cada logo (se guarda en transparentLogos)
+        // Quitar el fondo de cada logo (en el servidor)
     for (const logo of newLogos) {
       try {
-        const blob = await removeBackground(logo.preview);
-        const dataUrl = await blobToDataURL(blob);
-        setTransparentLogos((prev) => [...prev, dataUrl]);
+        const res = await fetch('/api/remove-bg', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ logo: logo.preview }),
+        });
+        const data = await res.json();
+        if (data.image) {
+          setTransparentLogos((prev) => [...prev, data.image]);
+        }
       } catch {
         // si falla, seguimos sin logo transparente
       }
