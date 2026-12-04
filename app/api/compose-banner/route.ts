@@ -74,12 +74,12 @@ export async function POST(req: Request) {
     const ext = isJpg ? 'jpg' : 'png';
     const id = crypto.randomUUID();
     const path = `banners/${userId}/${id}.${ext}`;
-    const bytes = base64ToBytes(base64);
-    const blob = new Blob([bytes], { type: contentType });
+        const bytes = base64ToBytes(base64);
+    const buffer = bytes.buffer as ArrayBuffer;
 
     const { error: uploadError } = await supabase.storage
       .from('banners')
-      .upload(path, blob, { contentType });
+      .upload(path, buffer, { contentType });
     if (uploadError) {
       return NextResponse.json({ error: `Upload: ${uploadError.message}` }, { status: 500 });
     }
