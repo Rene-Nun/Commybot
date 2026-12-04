@@ -166,6 +166,7 @@ export default function HomePage() {
   };
 
       // Compone el texto sobre la imagen con canvas (texto perfecto y con diseño)
+    // Compone el texto sobre la imagen con canvas (texto perfecto y con diseño)
   const composeBanner = (bgDataUrl: string, headline: string, brandName: string, accentColor: string): Promise<string> => {
     return new Promise((resolve) => {
       const img = new Image();
@@ -179,56 +180,89 @@ export default function HomePage() {
 
         ctx.drawImage(img, 0, 0, size, size);
 
-        // Degradado inferior para legibilidad
-        const overlayH = 300;
-        const grad = ctx.createLinearGradient(0, size - overlayH, 0, size);
-        grad.addColorStop(0, 'rgba(0,0,0,0)');
-        grad.addColorStop(1, 'rgba(0,0,0,0.82)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, size - overlayH, size, overlayH);
-
         const accent = accentColor || '#DC2626';
+        const layout = Math.floor(Math.random() * 3);
 
-        // Nombre (badge superior con color de marca)
+        const wrap = (text: string, font: string, maxW: number): string[] => {
+          ctx.font = font;
+          const words = text.split(' ');
+          const lines: string[] = [];
+          let line = '';
+          for (const w of words) {
+            const t = line ? line + ' ' + w : w;
+            if (ctx.measureText(t).width > maxW && line) {
+              lines.push(line);
+              line = w;
+            } else {
+              line = t;
+            }
+          }
+          if (line) lines.push(line);
+          return lines.slice(0, 3);
+        };
+
+        const outlined = (text: string, x: number, y: number, font: string, fill: string) => {
+          ctx.font = font;
+          ctx.textBaseline = 'alphabetic';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+          ctx.lineWidth = 10;
+          ctx.strokeText(text, x, y);
+          ctx.fillStyle = fill;
+          ctx.fillText(text, x, y);
+        };
+
+        // Nombre (badge con color de marca)
         if (brandName) {
           ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
-          const w = ctx.measureText(brandName).width + 36;
-          ctx.fillStyle = accent;
+          const w = ctx.measureText(brandName).width + 40;
+          ctx.fillStyle = 'rgba(0,0,0,0.55)';
           ctx.fillRect(32, 32, w, 50);
+          ctx.fillStyle = accent;
+          ctx.fillRect(32, 32, 8, 50);
           ctx.fillStyle = 'white';
           ctx.textBaseline = 'middle';
-          ctx.fillText(brandName, 50, 58);
+          ctx.fillText(brandName, 54, 58);
         }
 
-        // Línea de acento (color de marca)
-        ctx.fillStyle = accent;
-        ctx.fillRect(40, size - 240, 96, 10);
-
-        // Titular grande y con sombra
-        ctx.fillStyle = 'white';
-        ctx.shadowColor = 'rgba(0,0,0,0.7)';
-        ctx.shadowBlur = 14;
-        ctx.font = '900 58px system-ui, -apple-system, sans-serif';
-        ctx.textBaseline = 'alphabetic';
-        const maxW = size - 80;
-        const words = headline.split(' ');
-        const lines: string[] = [];
-        let line = '';
-        for (const w of words) {
-          const test = line ? line + ' ' + w : w;
-          if (ctx.measureText(test).width > maxW && line) {
-            lines.push(line);
-            line = w;
-          } else {
-            line = test;
-          }
+        if (layout === 0) {
+          // A — inferior izquierda, titular gigante con contorno
+          ctx.fillStyle = accent;
+          ctx.fillRect(40, size - 250, 100, 10);
+          const lines = wrap(headline.toUpperCase(), '900 60px system-ui, -apple-system, sans-serif', size - 80);
+          const lh = 70;
+          const y0 = size - 70 - (lines.length - 1) * lh;
+          lines.forEach((l, i) => outlined(l, 40, y0 + i * lh, '900 60px system-ui, -apple-system, sans-serif', '#fff'));
+        } else if (layout === 1) {
+          // B — centrado con caja oscura y borde de acento
+          const lines = wrap(headline, '800 54px system-ui, -apple-system, sans-serif', size - 260);
+          const lh = 64;
+          const totalH = lines.length * lh + 40;
+          const boxY = (size - totalH) / 2;
+          ctx.fillStyle = 'rgba(0,0,0,0.65)';
+          ctx.fillRect(60, boxY, size - 120, totalH);
+          ctx.fillStyle = accent;
+          ctx.fillRect(60, boxY, 10, totalH);
+          ctx.textBaseline = 'alphabetic';
+          ctx.shadowColor = 'rgba(0,0,0,0.5)';
+          ctx.shadowBlur = 8;
+          lines.forEach((l, i) => {
+            ctx.fillStyle = '#fff';
+            ctx.font = '800 54px system-ui, -apple-system, sans-serif';
+            ctx.fillText(l, 90, boxY + 30 + i * lh);
+          });
+          ctx.shadowBlur = 0;
+        } else {
+          // C — superior, titular en color de marca con degradado
+          const g = ctx.createLinearGradient(0, 0, 0, 420);
+          g.addColorStop(0, 'rgba(0,0,0,0.8)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, size, 420);
+          const lines = wrap(headline.toUpperCase(), 'italic 900 58px system-ui, -apple-system, sans-serif', size - 120);
+          const lh = 68;
+          lines.forEach((l, i) => outlined(l, 60, 110 + i * lh, 'italic 900 58px system-ui, -apple-system, sans-serif', accent));
         }
-        if (line) lines.push(line);
-        const shown = lines.slice(0, 3);
-        const lineH = 66;
-        const startY = size - 60 - (shown.length - 1) * lineH;
-        shown.forEach((l, i) => ctx.fillText(l, 40, startY + i * lineH));
-        ctx.shadowBlur = 0;
 
         resolve(canvas.toDataURL('image/png'));
       };
