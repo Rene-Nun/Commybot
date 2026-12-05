@@ -97,6 +97,7 @@ export default function HomePage() {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [designs, setDesigns] = useState<{ id: string; image_url: string; copy: string[]; created_at: string }[]>([]);
 
+  const [logoMeta, setLogoMeta] = useState<{ w: number; h: number }[]>([]);
   const [resultImage, setResultImage] = useState<string | null>(null);
   const layoutTick = useRef(0);
     const [resultImageError, setResultImageError] = useState(false);
@@ -459,7 +460,9 @@ export default function HomePage() {
         });
                 const data = await res.json();
         if (data.image) {
-          setTransparentLogos((prev) => [...prev, data.image]);
+          const trimmed = await trimLogo(data.image);
+          setTransparentLogos((prev) => [...prev, trimmed.image]);
+          setLogoMeta((prev) => [...prev, { w: trimmed.w, h: trimmed.h }]);
         } else {
           setError('Quitar fondo falló: ' + (data.error || 'error desconocido'));
         }
@@ -531,6 +534,45 @@ export default function HomePage() {
     setStep(1);
   };
 
+  // Recorta el aire transparente del logo y devuelve su tamaño real
+  const trimLogo = (src: string): Promise<{ image: string; w: number; h: number }> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const x = c.getContext('2d');
+        if (!x) return resolve({ image: src, w: c.width, h: c.height });
+        x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height).data;
+        let minX = c.width, minY = c.height, maxX = -1, maxY = -1;
+        for (let y = 0; y < c.height; y++) {
+          for (let px = 0; px < c.width; px++) {
+            if (d[(y * c.width + px) * 4 + 3] > 12) {
+              if (px < minX) minX = px;
+              if (px > maxX) maxX = px;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        if (maxX < 0) return resolve({ image: src, w: c.width, h: c.height });
+        const pad = 4;
+        const w = Math.min(c.width, maxX - minX + 1 + pad * 2);
+        const h = Math.min(c.height, maxY - minY + 1 + pad * 2);
+        const out = document.createElement('canvas');
+        out.width = w;
+        out.height = h;
+        const ox = out.getContext('2d');
+        if (!ox) return resolve({ image: src, w: c.width, h: c.height });
+        ox.drawImage(c, minX - pad, minY - pad, w, h, 0, 0, w, h);
+        resolve({ image: out.toDataURL('image/png'), w, h });
+      };
+      img.onerror = () => resolve({ image: src, w: 512, h: 512 });
+      img.src = src;
+    });
+
         const handleGenerate = async () => {
         setView('loading');
     setResultImageError(false);
@@ -594,6 +636,8 @@ export default function HomePage() {
             name,
             accent: palette[0],
             logo: transparentLogos[0] || '',
+            logo_w: logoMeta[0]?.w || 0,
+            logo_h: logoMeta[0]?.h || 0,
             variant: layoutTick.current++,
             font_family: fontFamily,
           }),
