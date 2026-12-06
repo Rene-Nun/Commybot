@@ -578,7 +578,7 @@ export default function HomePage() {
       img.onerror = () => resolve({ image: src, w: 512, h: 512 });
       img.src = src;
     });
-  // Crea una versión del logo en un solo color, conservando la transparencia
+  // Tiñe el logo respetando su dibujo: pasa la tinta al color pedido y borra la placa blanca
   const tintLogo = (src: string, color: string): Promise<string> =>
     new Promise((resolve) => {
       const img = new Image();
@@ -589,6 +589,31 @@ export default function HomePage() {
         const x = c.getContext('2d');
         if (!x) return resolve(src);
         x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height);
+        const px = d.data;
+        const wantWhite = color.toUpperCase() === '#FFFFFF';
+        let total = 0;
+        let ink = 0;
+        let visible = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const a = px[i + 3];
+          if (a <= 40) continue;
+          visible++;
+          const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+          total += a;
+          ink += a * (wantWhite ? 1 - lum : lum);
+        }
+        const coverage = visible / (c.width * c.height);
+        // Logo macizo (placa, círculo, insignia) o que ya es del color pedido: se usa tal cual
+        if (!total || coverage > 0.55 || ink / total < 0.08) return resolve(src);
+        for (let i = 0; i < px.length; i += 4) {
+          const a = px[i + 3];
+          if (a <= 0) continue;
+          const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+          const keep = wantWhite ? 1 - lum : lum;
+          px[i + 3] = Math.round(a * Math.min(1, Math.max(0, (keep - 0.1) / 0.9)));
+        }
+        x.putImageData(d, 0, 0);
         x.globalCompositeOperation = 'source-in';
         x.fillStyle = color;
         x.fillRect(0, 0, c.width, c.height);
