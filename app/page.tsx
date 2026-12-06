@@ -686,6 +686,7 @@ export default function HomePage() {
       )
         ? 'producto en presentación reducida: el empaque debe verse claramente más chico que el estándar, comparable a la palma de una mano; nunca del tamaño de una caja familiar'
         : 'tamaño estándar del producto, a escala real';
+      const pieceVariant = layoutTick.current++;
       const bgRes = await fetch('/api/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -696,6 +697,7 @@ export default function HomePage() {
           name,
           images: imagesToSend,
           size_hint: sizeHint,
+          variant: pieceVariant,
         }),
       });
       const bgData = await bgRes.json();
@@ -719,7 +721,7 @@ export default function HomePage() {
             logo_h: logoMeta[0]?.h || 0,
             logo_white: logoVariants[0]?.white || '',
             logo_ink: logoVariants[0]?.ink || '',
-            variant: layoutTick.current++,
+            variant: pieceVariant,
             font_family: fontFamily,
           }),
         });
