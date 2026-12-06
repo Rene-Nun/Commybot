@@ -27,7 +27,7 @@ export async function POST(req: Request) {
           Authorization: `Bearer ${REPLICATE_API_TOKEN}`,
           Prefer: 'wait',
         },
-        body: JSON.stringify({
+                body: JSON.stringify({
           version: 'cjwbw/rembg:fb8af171cfa1616ddcf1242c093f9c46bcada5ad4cf6f2fbe8b81b330ec5c003',
           input: {
             image: logo,

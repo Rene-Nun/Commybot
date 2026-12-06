@@ -1297,7 +1297,8 @@ export default function HomePage() {
                             e.preventDefault();
                             setProductDragging(false);
                             if (!generateFromScratch && e.dataTransfer.files)
-                              addProductImages(Array.from(e.dataTransfer.files)
+                              addProductImages(
+                                Array.from(e.dataTransfer.files)
                               );
                           }}
                           onDragOver={(e: DragEvent<HTMLDivElement>) => {
