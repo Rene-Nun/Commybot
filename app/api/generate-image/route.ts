@@ -19,7 +19,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
 
-            // Leer el plan del usuario
+    // Leer el plan del usuario
     const { data: kit } = await supabase
       .from('brand_kits')
       .select('plan')
@@ -59,16 +59,17 @@ export async function POST(req: Request) {
 
     const colors = palette.slice(0, 4).join(', ');
     const ART = [
-      'Foto real de producto en un entorno cotidiano, luz natural cálida, poca profundidad de campo.',
-      'Producto recortado sobre fondo de color plano de la marca, con sombra suave y aire alrededor.',
-      'Estudio minimalista: fondo degradado, producto centrado, luz lateral marcada.',
-      'Escena lifestyle: persona usando o disfrutando el producto, movimiento natural.',
-      'Composición plana desde arriba (flat lay) con el producto y elementos de apoyo.',
-      'Fondo texturizado (papel, tela, concreto) con el producto en primer plano y alto contraste.',
+      'Foto real de producto en entorno cotidiano, luz natural cálida, poca profundidad de campo.',
+      'Producto recortado sobre fondo de color plano NEUTRO (crema, gris piedra o negro), sombra suave y mucho aire.',
+      'Estudio minimalista: fondo degradado, luz lateral dura, sombra marcada, sensación editorial.',
+      'Escena lifestyle con persona usando el producto, movimiento natural, encuadre descentrado.',
+      'Cenital (flat lay) sobre superficie texturizada, producto y elementos de apoyo desordenados a propósito.',
+      'Plano detalle: textura y empaque en primerísimo plano, fondo desenfocado, alto contraste.',
     ];
     const artDirection = ART[Math.floor(Math.random() * ART.length)];
     const hasImages = images.length > 0;
-                const businessName = body.name || '';
+    const businessName = body.name || '';
+    const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
 
     const designRules = `Diseña una imagen cuadrada (1:1) para redes sociales (Instagram/Facebook) de ${businessName || 'un negocio local'} (giro: ${giro || 'local'}).
 Debe verse como un anuncio profesional, moderno, innovador y de alta calidad.
@@ -78,7 +79,9 @@ Reglas:
 - NO inventes precios, direcciones, teléfonos, horarios, nombres ni ningún dato.
 - Usa una paleta afín a la marca: ${colors || 'colores vivos'}.
 - Dirección de arte para esta pieza: ${artDirection}
+- ESCALA: ${sizeHint}. Si aparece una persona, el empaque debe guardar proporción real con su mano y su cuerpo. No agrandes el producto para llenar el encuadre.
 - No uses siempre un fondo liso ni dejes la parte inferior vacía: varía la composición, usa fondos completos y con profundidad.
+- Evita que un color saturado domine toda la escena: si usas color plano, que sea neutro o muy oscuro, para que el producto mande.
 - Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
 
     const prompt = hasImages
@@ -86,12 +89,12 @@ Reglas:
 ${designRules}`
       : designRules;
 
-        const requestBody: Record<string, unknown> = {
+    const requestBody: Record<string, unknown> = {
       model: MODEL,
       prompt,
-            size: '1024x1024',
+      size: '1024x1024',
       n: 1,
-                  response_format: 'b64_json',
+      response_format: 'b64_json',
       prompt_extend: true,
       thinking: true,
       negative_prompt: 'borroso, baja calidad, texto ilegible o cortado, marca de agua, deformado, desordenado',
@@ -118,7 +121,7 @@ ${designRules}`
       );
     }
 
-                const data = await res.json();
+    const data = await res.json();
     const b64 = data?.data?.[0]?.b64_json;
 
     if (!b64) {
