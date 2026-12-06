@@ -60,13 +60,18 @@ export async function POST(req: Request) {
     const colors = palette.slice(0, 4).join(', ');
     const ART = [
       'Foto real de producto en entorno cotidiano, luz natural cálida, poca profundidad de campo.',
-      'Producto recortado sobre fondo de color plano NEUTRO (crema, gris piedra o negro), sombra suave y mucho aire.',
-      'Estudio minimalista: fondo degradado, luz lateral dura, sombra marcada, sensación editorial.',
+      'Producto sobre fondo de color plano NEUTRO (crema, arena o gris piedra), sombra suave y mucho aire.',
+      'Estudio minimalista: fondo degradado claro (crema o gris), luz lateral dura, sombra marcada, sensación editorial.',
       'Escena lifestyle con persona usando el producto, movimiento natural, encuadre descentrado.',
-      'Cenital (flat lay) sobre superficie texturizada, producto y elementos de apoyo desordenados a propósito.',
+      'Cenital (flat lay) sobre superficie texturizada clara (madera, lino, mármol, papel kraft), elementos desordenados a propósito.',
       'Plano detalle: textura y empaque en primerísimo plano, fondo desenfocado, alto contraste.',
+      'Escena real de tienda o local de barrio mexicano, luz de tarde, gente alrededor desenfocada, ambiente auténtico.',
+      'Composición gráfica: producto sobre bloques de color plano y papel rasgado, estilo editorial moderno.',
     ];
-    const artDirection = ART[Math.floor(Math.random() * ART.length)];
+    const seed = Number(body.variant);
+    const artDirection = Number.isFinite(seed)
+      ? ART[Math.abs(Math.floor(seed)) % ART.length]
+      : ART[Math.floor(Math.random() * ART.length)];
     const hasImages = images.length > 0;
     const businessName = body.name || '';
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
@@ -77,11 +82,12 @@ Debe verse como un anuncio profesional, moderno, innovador y de alta calidad.
 Reglas:
 - NO AÑADAS texto, títulos, subtítulos ni letras nuevas a la imagen (el texto se coloca después por separado).
 - NO inventes precios, direcciones, teléfonos, horarios, nombres ni ningún dato.
-- Usa una paleta afín a la marca: ${colors || 'colores vivos'}.
+- Usa una paleta afín a la marca: ${colors || 'colores vivos'}, pero NO la repitas en cada pieza: alterna con neutros (crema, arena, gris piedra) y deja que el producto aporte el color.
 - Dirección de arte para esta pieza: ${artDirection}
 - ESCALA: ${sizeHint}. Si aparece una persona, el empaque debe guardar proporción real con su mano y su cuerpo. No agrandes el producto para llenar el encuadre.
-- No uses siempre un fondo liso ni dejes la parte inferior vacía: varía la composición, usa fondos completos y con profundidad.
-- Evita que un color saturado domine toda la escena: si usas color plano, que sea neutro o muy oscuro, para que el producto mande.
+- PROHIBIDO el fondo negro total o las escenas casi negras de cuerpo entero: el negro solo puede ser una sombra o un acento pequeño.
+- Varía la composición en cada pieza: cambia ángulo, distancia y luz. No repitas el mismo encuadre de siempre.
+- Deja despejada al menos una esquina, con 90 px de margen y sin producto ni objetos: ahí se coloca el texto y el logo después. El producto no debe tocar los bordes.
 - Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
 
     const prompt = hasImages
@@ -97,7 +103,7 @@ ${designRules}`
       response_format: 'b64_json',
       prompt_extend: true,
       thinking: true,
-      negative_prompt: 'borroso, baja calidad, texto ilegible o cortado, marca de agua, deformado, desordenado',
+      negative_prompt: 'borroso, baja calidad, texto ilegible o cortado, marca de agua, deformado, desordenado, fondo completamente negro, escena nocturna oscura',
     };
 
     if (hasImages) {
