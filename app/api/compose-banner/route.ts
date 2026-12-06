@@ -27,7 +27,7 @@ const LAYOUTS = [
   { m: 'panel', z: 'bl', s: 'panel', lg: 'panel', sf: 'accent' },
   { m: 'panel', z: 'br', s: 'panel', lg: 'panel', sf: 'ink' },
   { m: 'box', z: 'br', s: 'box', lg: 'bl', sf: 'accent' },
-  { m: 'box', z: 'center', s: 'box', lg: 'bl', sf: 'paper' },
+  { m: 'box', z: 'tl', s: 'box', lg: 'br', sf: 'paper' },
   { m: 'wash', z: 'bl', s: 'caps', lg: 'tr', sf: 'accent' },
   { m: 'plain', z: 'br', s: 'italic', lg: 'bl', sf: 'none' },
   { m: 'panel', z: 'br', s: 'panel', lg: 'panel', sf: 'paper' },
@@ -208,19 +208,29 @@ export async function POST(req: Request) {
       if (!src) return null;
       if (logoW > 0 && logoH > 0) {
         const k = Math.min(maxH / logoH, maxW / logoW, 1.4);
-        return h('img', {
-          src,
-          style: { width: Math.round(logoW * k), height: Math.round(logoH * k), objectFit: 'contain' as const },
-        });
+        const w = Math.max(1, Math.min(Math.round(logoW * k), maxW));
+        const ht = Math.max(1, Math.min(Math.round(logoH * k), maxH));
+        return h(
+          'div',
+          { style: { display: 'flex', width: w, height: ht } },
+          h('img', { src, style: { width: w, height: ht, objectFit: 'contain' as const } })
+        );
       }
       return h('img', { src, style: { width: maxW, height: maxH, objectFit: 'contain' as const } });
+    };
+
+    // Si el logo caería en la misma hilera que el texto, se manda a la esquina opuesta en diagonal
+    const safeLogoZone = (zone: string) => {
+      const textRow = cfg.z === 'tl' || cfg.z === 'tr' ? 't' : cfg.z === 'center' ? 'c' : 'b';
+      if (zone.charAt(0) !== textRow) return zone;
+      return zone === 'bl' ? 'tl' : zone === 'br' ? 'tr' : zone === 'tl' ? 'bl' : zone === 'tr' ? 'br' : zone;
     };
 
     const logoCorner = (zone: string) =>
       logoColor && zone !== 'band' && zone !== 'panel'
         ? h(
             'div',
-            { style: { position: 'absolute' as const, display: 'flex', ...(ZONE[zone] || ZONE.bl) } },
+            { style: { position: 'absolute' as const, display: 'flex', ...(ZONE[safeLogoZone(zone)] || ZONE.bl) } },
             logoBox(132, 420, logoFor('none'))
           )
         : null;
@@ -277,9 +287,9 @@ export async function POST(req: Request) {
             alignItems: right ? 'flex-end' : 'flex-start',
           },
         },
-        ...textNodes('band', sizeFor(660), textOn, textOn)
+        ...textNodes('band', Math.min(sizeFor(660), 62), textOn, textOn)
       );
-      const lg = logoBox(150, 340, logoFor(cfg.sf));
+      const lg = logoBox(112, 300, logoFor(cfg.sf));
       const kids = right ? [col, lg] : [lg, col];
       element = h(
         'div',
@@ -292,11 +302,10 @@ export async function POST(req: Request) {
               left: 0,
               right: 0,
               bottom: 0,
-              height: 236,
               display: 'flex',
               alignItems: 'center',
-              gap: 32,
-              padding: '0 56px',
+              gap: 28,
+              padding: '26px 56px',
               backgroundColor: surfColor,
             },
           },
