@@ -98,11 +98,9 @@ export default function HomePage() {
   const [designs, setDesigns] = useState<{ id: string; image_url: string; copy: string[]; created_at: string }[]>([]);
 
   const [logoMeta, setLogoMeta] = useState<{ w: number; h: number }[]>([]);
-  const [logoVariants, setLogoVariants] = useState<{
-    color: string;
-    white: string;
-    ink: string;
-  } | null>(null);
+  const [logoVariants, setLogoVariants] = useState<
+    { color: string; white: string; ink: string }[]
+  >([]);
   const [resultImage, setResultImage] = useState<string | null>(null);
   const layoutTick = useRef(0);
     const [resultImageError, setResultImageError] = useState(false);
@@ -470,7 +468,7 @@ export default function HomePage() {
           const ink = await tintLogo(trimmed.image, '#111111');
           setTransparentLogos((prev) => [...prev, trimmed.image]);
           setLogoMeta((prev) => [...prev, { w: trimmed.w, h: trimmed.h }]);
-          setLogoVariants({ color: trimmed.image, white, ink });
+          setLogoVariants((prev) => [...prev, { color: trimmed.image, white, ink }]);
         } else {
           setError('Quitar fondo falló: ' + (data.error || 'error desconocido'));
         }
@@ -600,6 +598,29 @@ export default function HomePage() {
       img.src = src;
     });
 
+  // Elimina un logo y todo lo derivado (recorte, medidas y variantes)
+  const removeLogoAt = (index: number) => {
+    const nextLogos = logos.filter((_, i) => i !== index);
+    const nextTransparent = transparentLogos.filter((_, i) => i !== index);
+    setLogos(nextLogos);
+    setTransparentLogos(nextTransparent);
+    setLogoMeta((prev) => prev.filter((_, i) => i !== index));
+    setLogoVariants((prev) => prev.filter((_, i) => i !== index));
+    fetch('/api/brand', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        logos: nextLogos.map((l) => l.preview),
+        transparent_logos: nextTransparent,
+        palette,
+        giro,
+        name,
+        tone_of_voice: toneOfVoice,
+        font_family: fontFamily,
+      }),
+    }).catch(() => {});
+  };
+
         const handleGenerate = async () => {
         setView('loading');
     setResultImageError(false);
@@ -671,8 +692,8 @@ export default function HomePage() {
             logo: transparentLogos[0] || '',
             logo_w: logoMeta[0]?.w || 0,
             logo_h: logoMeta[0]?.h || 0,
-            logo_white: logoVariants?.white || '',
-            logo_ink: logoVariants?.ink || '',
+            logo_white: logoVariants[0]?.white || '',
+            logo_ink: logoVariants[0]?.ink || '',
             variant: layoutTick.current++,
             font_family: fontFamily,
           }),
@@ -911,7 +932,7 @@ export default function HomePage() {
                     {logos.length > 1 ? 's' : ''}
                   </p>
                   <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-                    {logos.map((logo) => (
+                    {logos.map((logo, i) => (
                       <div
                         key={logo.id}
                         className="group relative aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 p-2"
@@ -924,9 +945,7 @@ export default function HomePage() {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            setLogos((prev) =>
-                              prev.filter((l) => l.id !== logo.id)
-                            );
+                            removeLogoAt(i);
                           }}
                           className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
                           aria-label="Eliminar logo"
@@ -1068,13 +1087,20 @@ export default function HomePage() {
                             {transparentLogos.map((url, i) => (
                               <div
                                 key={i}
-                                className="h-16 w-16 overflow-hidden rounded-lg border border-neutral-200"
+                                className="group relative h-16 w-16 overflow-hidden rounded-lg border border-neutral-200"
                                 style={{
                                   backgroundImage: 'repeating-conic-gradient(#eee 0 25%, #fff 0 50%)',
                                   backgroundSize: '16px 16px',
                                 }}
                               >
                                 <img src={url} alt="" className="h-full w-full object-contain" />
+                                <button
+                                  onClick={() => removeLogoAt(i)}
+                                  className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black text-[10px] leading-none text-white"
+                                  aria-label="Eliminar logo sin fondo"
+                                >
+                                  ×
+                                </button>
                               </div>
                             ))}
                           </div>
@@ -1759,13 +1785,20 @@ export default function HomePage() {
                     {transparentLogos.map((url, i) => (
                       <div
                         key={i}
-                        className="aspect-square overflow-hidden rounded-lg border border-neutral-200"
+                        className="group relative aspect-square overflow-hidden rounded-lg border border-neutral-200"
                         style={{
                           backgroundImage: 'repeating-conic-gradient(#eee 0 25%, #fff 0 50%)',
                           backgroundSize: '16px 16px',
                         }}
                       >
                         <img src={url} alt="" className="h-full w-full object-contain" />
+                        <button
+                          onClick={() => removeLogoAt(i)}
+                          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs text-white"
+                          aria-label="Eliminar logo sin fondo"
+                        >
+                          ×
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -1779,7 +1812,7 @@ export default function HomePage() {
                 </p>
                 {logos.length > 0 ? (
                   <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-                    {logos.map((logo) => (
+                    {logos.map((logo, i) => (
                       <div
                         key={logo.id}
                         className="group relative aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 p-2"
@@ -1790,7 +1823,7 @@ export default function HomePage() {
                           className="h-full w-full object-contain"
                         />
                         <button
-                          onClick={() => setLogos((prev) => prev.filter((l) => l.id !== logo.id))}
+                          onClick={() => removeLogoAt(i)}
                           className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs text-white"
                           aria-label="Eliminar logo"
                         >
