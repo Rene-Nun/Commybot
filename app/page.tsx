@@ -98,6 +98,11 @@ export default function HomePage() {
   const [designs, setDesigns] = useState<{ id: string; image_url: string; copy: string[]; created_at: string }[]>([]);
 
   const [logoMeta, setLogoMeta] = useState<{ w: number; h: number }[]>([]);
+  const [logoVariants, setLogoVariants] = useState<{
+    color: string;
+    white: string;
+    ink: string;
+  } | null>(null);
   const [resultImage, setResultImage] = useState<string | null>(null);
   const layoutTick = useRef(0);
     const [resultImageError, setResultImageError] = useState(false);
@@ -461,8 +466,11 @@ export default function HomePage() {
                 const data = await res.json();
         if (data.image) {
           const trimmed = await trimLogo(data.image);
+          const white = await tintLogo(trimmed.image, '#FFFFFF');
+          const ink = await tintLogo(trimmed.image, '#111111');
           setTransparentLogos((prev) => [...prev, trimmed.image]);
           setLogoMeta((prev) => [...prev, { w: trimmed.w, h: trimmed.h }]);
+          setLogoVariants({ color: trimmed.image, white, ink });
         } else {
           setError('Quitar fondo falló: ' + (data.error || 'error desconocido'));
         }
@@ -572,6 +580,25 @@ export default function HomePage() {
       img.onerror = () => resolve({ image: src, w: 512, h: 512 });
       img.src = src;
     });
+  // Crea una versión del logo en un solo color, conservando la transparencia
+  const tintLogo = (src: string, color: string): Promise<string> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const x = c.getContext('2d');
+        if (!x) return resolve(src);
+        x.drawImage(img, 0, 0);
+        x.globalCompositeOperation = 'source-in';
+        x.fillStyle = color;
+        x.fillRect(0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(src);
+      img.src = src;
+    });
 
         const handleGenerate = async () => {
         setView('loading');
@@ -608,6 +635,11 @@ export default function HomePage() {
       const imagesToSend = generateFromScratch
         ? []
         : productImages.slice(0, 3).map((p) => p.preview);
+      const sizeHint = /(peque|mini|snack|individual|porci[oó]n|bolsita|chico|personal)/i.test(
+        context
+      )
+        ? 'producto en presentación reducida: el empaque debe verse claramente más chico que el estándar, comparable a la palma de una mano; nunca del tamaño de una caja familiar'
+        : 'tamaño estándar del producto, a escala real';
       const bgRes = await fetch('/api/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -617,6 +649,7 @@ export default function HomePage() {
           palette,
           name,
           images: imagesToSend,
+          size_hint: sizeHint,
         }),
       });
       const bgData = await bgRes.json();
@@ -638,6 +671,8 @@ export default function HomePage() {
             logo: transparentLogos[0] || '',
             logo_w: logoMeta[0]?.w || 0,
             logo_h: logoMeta[0]?.h || 0,
+            logo_white: logoVariants?.white || '',
+            logo_ink: logoVariants?.ink || '',
             variant: layoutTick.current++,
             font_family: fontFamily,
           }),
@@ -1262,8 +1297,7 @@ export default function HomePage() {
                             e.preventDefault();
                             setProductDragging(false);
                             if (!generateFromScratch && e.dataTransfer.files)
-                              addProductImages(
-                                Array.from(e.dataTransfer.files)
+                              addProductImages(Array.from(e.dataTransfer.files)
                               );
                           }}
                           onDragOver={(e: DragEvent<HTMLDivElement>) => {
