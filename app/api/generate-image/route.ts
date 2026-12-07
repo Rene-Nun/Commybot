@@ -70,8 +70,6 @@ export async function POST(req: Request) {
       { e: "Mesa plegable de tianguis con manta de colores y toldo arriba; luz de día nublado; 35 mm", p: "rojo, amarillo y azul popular", c: "una persona de espaldas atendiendo el puesto del tianguis" },
       { e: "Azotea con tinacos desenfocados y cielo de atardecer; contraluz cálido con destello; 50 mm", p: "naranja de atardecer y azul profundo", c: "sin personas, sin manos" },
       { e: "Mesa de picnic de madera bajo la sombra de un árbol, con manchas de luz entre las hojas; 85 mm", p: "verde de follaje y dorado", c: "una persona sentada a la mesa de picnic, plano medio y de tres cuartos" },
-      { e: "Cocina con tarja de acero y azulejo blanco; luz cálida de tungsteno; 50 mm en picado", p: "blanco, acero y ámbar", c: "una persona de perfil lavando trastes, desenfocada" },
-      { e: "Refrigerador abierto con luz interior fría y estantes desenfocados; 50 mm de frente", p: "azul frío y blanco", c: "una persona de perfil abriendo el refrigerador" },
       { e: "Escaleras de concreto con barandal metálico; luz dura con sombras geométricas; contrapicado, 35 mm", p: "concreto y negro", c: "sin personas, sin manos" },
       { e: "Vitrina de miscelánea con estantes metálicos; luz cenital fluorescente; 50 mm", p: "blanco frío y acentos surtidos", c: "una persona del otro lado del mostrador de la miscelánea, desenfocada" },
       { e: "Muro de block pintado de rosa mexicano con buganvilia; sol directo y sombra de hojas; 85 mm", p: "rosa mexicano y magenta", c: "sin personas, sin manos" },
