@@ -77,35 +77,32 @@ export async function POST(req: Request) {
     const businessName = body.name || '';
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
 
-    const designRules = `Diseña una imagen cuadrada (1:1) para redes sociales (Instagram/Facebook) de ${businessName || 'un negocio local'} (giro: ${giro || 'local'}).
-Debe verse como un anuncio profesional, moderno, innovador y de alta calidad.
-- Brief de la campaña: ${context}. La escena, la ropa, el clima y la luz deben ser coherentes con ese brief. Si el brief habla de una temporada, fiesta o promoción, respétala (nada de playa en diciembre).
-
-Reglas:
-- NO AÑADAS texto, títulos, subtítulos ni letras nuevas a la imagen (el texto se coloca después por separado).
-- NO inventes precios, direcciones, teléfonos, horarios, nombres ni ningún dato.
-- Colores de marca (acento, no fondo obligatorio): ${colors || 'colores vivos'}.
-- El fondo debe tener SU PROPIO color. Si la marca es clara, el fondo puede ser oscuro y viceversa. PROHIBIDO que la mayoría de las piezas salgan en beige, crema o arena: alterna claros, oscuros de color (azul, vino, verde) y saturados.
-- Dirección de arte para esta pieza: ${artDirection}
-- ESCALA: ${sizeHint}. Si aparece una persona, el empaque debe verse del tamaño real respecto a su cuerpo. No agrandes el producto para llenar el encuadre.
-- PERSONAS Y MANOS: no pongas manos ni personas sosteniendo el producto, salvo que la dirección de arte de esta pieza lo pida con la palabra "persona". Nada de dedos entrando por el borde del cuadro.
-- No repitas recursos de otras piezas del lote: ni el producto flotando, ni la mano entrando por el borde, ni el mismo ángulo.
-- PROHIBIDO el fondo negro total o las escenas casi negras de cuerpo entero: el negro solo puede ser una sombra o un acento pequeño.
-- Varía la composición en cada pieza: cambia ángulo, distancia y luz. No repitas el mismo encuadre de siempre.
-- Deja despejada al menos una esquina, con 90 px de margen y sin producto ni objetos: ahí se coloca el texto y el logo después. El producto no debe tocar los bordes.
-- Si el producto es calzado, ropa o va apoyado en el piso, deja libre una franja limpia (arriba o abajo) para el texto.
-- Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
+    // El prompt va como descripción seguida, sin viñetas ni encabezados:
+    // el modelo dibuja literalmente cualquier línea que parezca un rótulo o una lista.
+    const designRules = `Fotografía publicitaria cuadrada 1:1 para el negocio ${businessName || 'del barrio'}, que se dedica a ${giro || 'comercio'}. Es una foto de catálogo hecha con cámara profesional y luz creíble, no un diseño gráfico ni un cartel.
+La escena de esta pieza es ${art.e}, ${art.c}, con el fondo en tonos ${art.p}.
+El ambiente corresponde a lo que se anuncia: si la promoción habla de una temporada, una fiesta o una oferta concreta, la escena, la ropa, el clima y la luz lo respetan.
+El producto se ve exactamente como es en la realidad, con su empaque y su etiqueta originales, sin cambios, sin versiones nuevas, sin productos extra y sin repetirlo en el cuadro. ${sizeHint}.
+La composición deja aire limpio en una franja del cuadro, arriba o abajo, con unos 90 píxeles de margen y sin objetos ahí, porque el diseño se completa después. Nada toca los bordes.
+La paleta dominante es la del fondo descrito y usa ${colors || 'los colores vivos del negocio'} solo como acento de marca, nunca como baño general.
+Se ve moderna, sencilla y con un solo punto focal.` + '\n' +
+      `Es una sola fotografía: un producto, un ambiente, un encuadre.`;
 
     const prompt = hasImages
-      ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, PRESERVANDO su empaque y etiquetas tal como son. No añadas texto nuevo.
+      ? `Usa las imágenes de referencia como el producto real de esta foto: integra ese mismo empaque, con su etiqueta y su diseño intactos, dentro de la escena que sigue.
 ${designRules}`
       : designRules;
 
-    const negBase =
-      'borroso, baja calidad, texto ilegible o cortado, marca de agua, deformado, desordenado, fondo completamente negro, escena nocturna oscura';
-    const neg = /persona/.test(art.c)
-      ? negBase
-      : negBase + ', manos, dedos, persona sosteniendo el producto, primer plano de manos';
+    const negList = [
+      'texto añadido', 'letras sueltas', 'palabras inventadas', 'tipografía decorativa',
+      'cartel', 'póster', 'letrero', 'rótulo', 'títulos', 'números', 'precios', 'porcentajes',
+      'logotipos inventados', 'marca de agua', 'iconos', 'flechas', 'marcos', 'recuadros',
+      'collage', 'infografía', 'varias fotos', 'producto repetido', 'empaque extra',
+      'borroso', 'baja calidad', 'deformado', 'desordenado',
+      'fondo completamente negro', 'escena nocturna oscura',
+    ];
+    if (!/persona/.test(art.c)) negList.push('manos', 'dedos', 'personas');
+    const neg = negList.join(', ');
 
     const requestBody: Record<string, unknown> = {
       model: MODEL,
