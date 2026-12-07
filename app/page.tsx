@@ -733,6 +733,26 @@ export default function HomePage() {
         if (bgRes.status === 402) setPaywall(true);
         finalImage = RESULT_IMAGE_PATH;
              } else {
+        // Paso de planificación: la IA mira el fondo y dice dónde hay espacio libre
+        let plan: { franja_libre?: string; producto?: string } | null = null;
+        try {
+          const pCtrl = new AbortController();
+          const pTimer = setTimeout(() => pCtrl.abort(), 12000);
+          const pRes = await fetch('/api/plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: bgData.image, headline }),
+            signal: pCtrl.signal,
+          });
+          clearTimeout(pTimer);
+          if (pRes.ok) {
+            const pj = await pRes.json();
+            plan = pj.plan || null;
+          }
+        } catch {
+          plan = null;
+        }
+
         // Componer con Satori (texto profesional)
         const logoIdx = logos.length ? pieceVariant % logos.length : 0;
         const accentHex = palette.length ? palette[pieceVariant % palette.length] : palette[0];
@@ -750,6 +770,7 @@ export default function HomePage() {
             logo_white: logoVariants[logoIdx]?.white || '',
             logo_ink: logoVariants[logoIdx]?.ink || '',
             variant: pieceVariant,
+            plan,
             font_family: fontFamily,
           }),
         });
