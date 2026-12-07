@@ -9,7 +9,8 @@ const supabase = createClient(
 
 const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
 const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/images/generations';
-const MODEL = 'qwen-image-3.0-pro';
+// El Pro razona antes de dibujar y tarda minutos. El 3.0 estandar hace la misma foto mucho mas rapido.
+const MODEL = 'qwen-image-3.0';
 
 
 export async function POST(req: Request) {
