@@ -817,6 +817,26 @@ export default function HomePage() {
       }
     })();
 
+    // 2) El brief: un modelo de vision mira las FOTOS DEL PRODUCTO y dice que es,
+    // para quien es y en que lugar existe. Va en paralelo con el copy, no cuesta tiempo.
+    let brief: { cat?: string; que_es?: string; publico?: string; lugar?: string; luz?: string; detalle?: string; evitar?: string } | null = null;
+    const briefTask = (async () => {
+      if (generateFromScratch) return;
+      const imgs = productImages.slice(0, 2).map((p) => p.preview);
+      if (!imgs.length) return;
+      try {
+        const r = await fetch('/api/brief', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ images: imgs, context: context || '', giro }),
+        });
+        const d = await r.json();
+        if (r.ok && d.brief) brief = d.brief;
+      } catch {
+        // sin brief: la escena se sortea entre todas
+      }
+    })();
+
             // 2) Generar el fondo (sin texto) y componer el texto encima
     let finalImage: string | null = null;
     try {
@@ -829,6 +849,7 @@ export default function HomePage() {
         ? 'producto en presentación reducida: el empaque debe verse claramente más chico que el estándar, nunca del tamaño de una caja familiar; se ve individual, de una sola porción'
         : 'tamaño estándar del producto, a escala real';
       const pieceVariant = layoutTick.current++;
+      await briefTask;
       const bgRes = await fetch('/api/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -840,6 +861,7 @@ export default function HomePage() {
           images: imagesToSend,
           size_hint: sizeHint,
           variant: pieceVariant,
+          brief,
         }),
       });
       const bgData = await bgRes.json();
