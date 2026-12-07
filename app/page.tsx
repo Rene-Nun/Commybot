@@ -464,7 +464,10 @@ export default function HomePage() {
             body: JSON.stringify({ logo: logo.preview }),
           });
           const aiData = await ai.json();
-          if (ai.ok && aiData.image) clean = await keyChroma(aiData.image);
+          if (ai.ok && aiData.image) {
+            const keyed = await keyChroma(aiData.image);
+            clean = keyed ? await stripPlate(keyed) : '';
+          }
         } catch {
           clean = '';
         }
@@ -626,6 +629,85 @@ export default function HomePage() {
         resolve(c.toDataURL('image/png'));
       };
       img.onerror = () => resolve('');
+      img.src = src;
+    });
+
+  // Borra cualquier placa, tarjeta o sombra que la IA haya dejado detrás del logo:
+  // solo elimina manchas de color parecido al borde, conectadas al borde del cuadro
+  const stripPlate = (src: string): Promise<string> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const x = c.getContext('2d');
+        if (!x) return resolve(src);
+        x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height);
+        const px = d.data;
+        const W = c.width;
+        const H = c.height;
+        let r0 = 0, g0 = 0, b0 = 0, n = 0;
+        const sample = (i: number) => {
+          if (px[i + 3] > 200) {
+            r0 += px[i];
+            g0 += px[i + 1];
+            b0 += px[i + 2];
+            n++;
+          }
+        };
+        for (let xx = 0; xx < W; xx++) {
+          sample(xx * 4);
+          sample(((H - 1) * W + xx) * 4);
+        }
+        for (let yy = 0; yy < H; yy++) {
+          sample(yy * W * 4);
+          sample((yy * W + W - 1) * 4);
+        }
+        if (n < 8) return resolve(src);
+        r0 /= n; g0 /= n; b0 /= n;
+        const tol = 52;
+        const seen = new Uint8Array(W * H);
+        const stack: number[] = [];
+        const push = (p: number) => {
+          if (!seen[p]) {
+            seen[p] = 1;
+            stack.push(p);
+          }
+        };
+        for (let xx = 0; xx < W; xx++) {
+          push(xx);
+          push((H - 1) * W + xx);
+        }
+        for (let yy = 0; yy < H; yy++) {
+          push(yy * W);
+          push(yy * W + W - 1);
+        }
+        let erased = 0;
+        while (stack.length > 0) {
+          const p = stack.pop() as number;
+          const i = p * 4;
+          if (px[i + 3] > 12) {
+            const dr = px[i] - r0;
+            const dg = px[i + 1] - g0;
+            const db = px[i + 2] - b0;
+            if (Math.sqrt(dr * dr + dg * dg + db * db) > tol) continue;
+            px[i + 3] = 0;
+            erased++;
+          }
+          const xx = p % W;
+          const yy = (p - xx) / W;
+          if (xx > 0) push(p - 1);
+          if (xx < W - 1) push(p + 1);
+          if (yy > 0) push(p - W);
+          if (yy < H - 1) push(p + W);
+        }
+        if (erased < W * H * 0.03) return resolve(src);
+        x.putImageData(d, 0, 0);
+        resolve(c.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(src);
       img.src = src;
     });
 
