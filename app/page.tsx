@@ -850,25 +850,9 @@ export default function HomePage() {
         if (bgRes.status === 402) setPaywall(true);
         finalImage = RESULT_IMAGE_PATH;
              } else {
-        // Paso de planificación: la IA mira el fondo y dice dónde hay espacio libre
-        let plan: { franja_libre?: string; producto?: string } | null = null;
-        try {
-          const pCtrl = new AbortController();
-          const pTimer = setTimeout(() => pCtrl.abort(), 3000);
-          const pRes = await fetch('/api/plan', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: bgData.image, headline }),
-            signal: pCtrl.signal,
-          });
-          clearTimeout(pTimer);
-          if (pRes.ok) {
-            const pj = await pRes.json();
-            plan = pj.plan || null;
-          }
-        } catch {
-          plan = null;
-        }
+        // Ya no se consulta el plan de visión: costaba segundos y además recortaba
+        // el catálogo a una sola franja, que es lo que hacía repetir las piezas de cuatro en cuatro.
+        const plan: { franja_libre?: string; producto?: string } | null = null;
 
         // Componer con Satori (texto profesional)
         const logoIdx = logos.length ? pieceVariant % logos.length : 0;
