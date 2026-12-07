@@ -23,7 +23,8 @@ export async function POST(req: Request) {
 - Es una marca registrada: reproduce EXACTAMENTE las mismas letras, la misma tipografía, los mismos trazos, los mismos colores y la misma proporción. No resumas, no simplifiques, no traduzcas, no cambies el orden ni agregues palabras.
 - Elimina todo lo que no sea el logotipo: fondo, papel, mesa, fotografía, sombra, textura, marco, etiqueta, borde o persona.
 - El fondo debe ser magenta puro (#FF00FF), liso y uniforme, sin degradados ni viñetas.
-- El logotipo flota solo sobre el magenta: sin placa, sin recuadro, sin caja, sin banner, sin etiqueta de color ni ningún rectángulo detrás de las letras.
+- El logotipo flota solo sobre el magenta: sin placa, sin recuadro, sin caja, sin banner, sin etiqueta de color ni ningún rectángulo detrás de las letras, tampoco translúcido.
+- Trazos planos, de un solo color cada uno: sin volumen, sin bisel, sin relieve, sin sombra paralela, sin reflejo y sin degradados.
 - Va centrado y grande, ocupando el 80% del ancho, con bordes nítidos, como vector, sin sombra y sin halo.
 - Si el logotipo es blanco o muy claro, dibújalo blanco puro sobre el magenta. Si es oscuro, conserva su color.
 - No agregues ningún elemento nuevo.`;
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
         response_format: 'b64_json',
         prompt_extend: false,
         negative_prompt:
-          'placa, recuadro, marco, caja, banner, etiqueta de color, rectángulo detrás del logo, fondo de color, fondo blanco, fondo gris, papel, madera, mesa, fotografía, textura, sombra, degradado, borde, texto extra, letras deformadas, logotipo borroso, marca de agua',
+          'placa, recuadro, marco, caja, banner, tarjeta, panel, etiqueta de color, rectángulo detrás del logo, fondo translúcido, fondo de color, fondo blanco, fondo gris, sombra, bisel, relieve, volumen, degradado, brillo, papel, madera, mesa, fotografía, textura, sombra, degradado, borde, texto extra, letras deformadas, logotipo borroso, marca de agua',
         image: logo,
       }),
     });
