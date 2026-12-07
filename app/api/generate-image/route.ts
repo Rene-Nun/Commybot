@@ -9,8 +9,7 @@ const supabase = createClient(
 
 const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
 const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/images/generations';
-// El Pro razona antes de dibujar y tarda minutos. El 3.0 estandar hace la misma foto mucho mas rapido.
-const MODEL = 'qwen-image-3.0';
+const MODEL = 'qwen-image-3.0-pro';
 
 
 export async function POST(req: Request) {
@@ -92,7 +91,7 @@ export async function POST(req: Request) {
     ];
     // Cada pieza recorre el catálogo con paso primo: 28 escenas antes de repetir.
     const seedV = Number(body.variant);
-    const art = ART[Number.isFinite(seedV) ? Math.abs(Math.floor(seedV)) * 13 % ART.length : Math.floor(Math.random() * ART.length)];
+    const art = ART[Math.floor(Math.random() * ART.length)];
     const hasImages = images.length > 0;
     const businessName = body.name || '';
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
@@ -132,7 +131,7 @@ ${designRules}`
       n: 1,
       response_format: 'b64_json',
       prompt_extend: true,
-      thinking: false,
+      thinking: true,
       negative_prompt: neg,
     };
 
