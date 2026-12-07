@@ -226,7 +226,7 @@ export async function POST(req: Request) {
     };
     const pool = CATALOG.map((c, i) => ({ c, i })).filter((x) => cabe(x.c.z));
     const order = pool.length > 0 ? pool : CATALOG.map((c, i) => ({ c, i }));
-    const idx = order[Math.abs(Number(body.variant) || 0) % order.length].i;
+    const idx = order[Math.floor(Math.random() * order.length)].i;
     const cfg = CATALOG[idx];
     const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
       | 'left'
