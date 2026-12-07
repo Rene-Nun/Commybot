@@ -276,6 +276,9 @@ export async function POST(req: Request) {
 
     if (cfg.m === 'band') {
       const right = cfg.z === 'br';
+      const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(300, Math.round((logoW / logoH) * 112)) : 220;
+      const bandCol = 1024 - 112 - bandLogoW - 28;
+      const bandFont = Math.max(34, Math.min(60, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
       const col = h(
         'div',
         {
@@ -289,9 +292,6 @@ export async function POST(req: Request) {
         },
         ...textNodes('band', Math.min(bandFont, sizeFor(bandCol)), textOn, textOn)
       );
-      const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(300, Math.round((logoW / logoH) * 112)) : 220;
-      const bandCol = 1024 - 112 - bandLogoW - 28;
-      const bandFont = Math.max(34, Math.min(60, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
       const lg = logoBox(112, 300, logoFor(cfg.sf));
       const kids = right ? [col, lg] : [lg, col];
       element = h(
