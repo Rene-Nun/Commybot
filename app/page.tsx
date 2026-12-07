@@ -650,7 +650,7 @@ export default function HomePage() {
         const H = c.height;
         let r0 = 0, g0 = 0, b0 = 0, n = 0;
         const sample = (i: number) => {
-          if (px[i + 3] > 200) {
+          if (px[i + 3] > 80) {
             r0 += px[i];
             g0 += px[i + 1];
             b0 += px[i + 2];
@@ -667,7 +667,7 @@ export default function HomePage() {
         }
         if (n < 8) return resolve(src);
         r0 /= n; g0 /= n; b0 /= n;
-        const tol = 52;
+        const tol = 62;
         const seen = new Uint8Array(W * H);
         const stack: number[] = [];
         const push = (p: number) => {
