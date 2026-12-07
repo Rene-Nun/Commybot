@@ -589,6 +589,15 @@ export default function HomePage() {
         const ox = out.getContext('2d');
         if (!ox) return resolve({ image: src, w: c.width, h: c.height });
         ox.drawImage(c, minX - pad, minY - pad, w, h, 0, 0, w, h);
+        // Un logo no tiene medios tonos: lo que queda a medias es velo del fondo.
+        // Se vuelve opaco o se borra para que no aparezca el cuadro translucido.
+        const od = ox.getImageData(0, 0, w, h);
+        const op = od.data;
+        for (let i = 0; i < op.length; i += 4) {
+          if (op[i + 3] < 110) op[i + 3] = 0;
+          else op[i + 3] = 255;
+        }
+        ox.putImageData(od, 0, 0);
         resolve({ image: out.toDataURL('image/png'), w, h });
       };
       img.onerror = () => resolve({ image: src, w: 512, h: 512 });
@@ -819,7 +828,7 @@ export default function HomePage() {
         let plan: { franja_libre?: string; producto?: string } | null = null;
         try {
           const pCtrl = new AbortController();
-          const pTimer = setTimeout(() => pCtrl.abort(), 12000);
+          const pTimer = setTimeout(() => pCtrl.abort(), 6000);
           const pRes = await fetch('/api/plan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2149,3 +2158,6 @@ export default function HomePage() {
           </p>
         </footer>
       </div>
+    </main>
+  );
+}
