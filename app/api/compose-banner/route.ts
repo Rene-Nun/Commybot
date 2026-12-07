@@ -35,6 +35,26 @@ const LAYOUTS = [
   { m: 'band', z: 'tr', s: 'band', lg: 'band', sf: 'ink' },
 ];
 
+// Motor combinatorio: cada variante cae en una combinacion distinta de superficie,
+// posicion, trato tipografico y tamano. No es una lista de plantillas, es una mezcla.
+function rng(seed: number) {
+  let a = seed >>> 0 || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const GEN_Z = ['bl', 'tr', 'tl', 'br'];
+const CATALOG: any[] = Array.from({ length: 72 }, (_, i) => {
+  // 3 de cada 4 piezas salen del motor; la cuarta usa un formato de la tabla clasica
+  if (i % 4 === 3) return LAYOUTS[Math.floor(i / 4) % LAYOUTS.length];
+  return { m: 'gen', z: GEN_Z[i % 4], s: 'bold', lg: 'bl', sf: 'none', gi: i };
+});
+
 const ZONE: Record<string, Record<string, any>> = {
   bl: { left: 64, bottom: 64 },
   br: { right: 64, bottom: 64 },
@@ -184,10 +204,10 @@ export async function POST(req: Request) {
       if (libre === 'derecha') return z[1] === 'r';
       return true;
     };
-    const pool = LAYOUTS.map((c, i) => ({ c, i })).filter((x) => cabe(x.c.z));
-    const order = pool.length > 0 ? pool : LAYOUTS.map((c, i) => ({ c, i }));
+    const pool = CATALOG.map((c, i) => ({ c, i })).filter((x) => cabe(x.c.z));
+    const order = pool.length > 0 ? pool : CATALOG.map((c, i) => ({ c, i }));
     const idx = order[Math.abs(Number(body.variant) || 0) % order.length].i;
-    const cfg = LAYOUTS[idx];
+    const cfg = CATALOG[idx];
     const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
       | 'left'
       | 'right'
@@ -449,6 +469,84 @@ export async function POST(req: Request) {
           },
           ...textNodes('caps', sizeFor(860), WHITE, accentOnPhoto)
         )
+      );
+    } else if (cfg.m === 'gen') {
+      // Combinacion derivada de la variante: superficie, borde, trato y escala
+      const R = rng(7919 * (cfg.gi + 1) + (Math.abs(Number(body.variant) || 0) + 1) * 131);
+      const pick = (arr: string[]) => arr[Math.floor(R() * arr.length)];
+      const sfPick = pick(['paper', 'ink', 'accent', 'paper', 'accent', 'ink', 'none']);
+      const surface =
+        sfPick === 'accent' ? accent : sfPick === 'paper' ? PAPER : sfPick === 'ink' ? ONYX : '';
+      const onSurf = sfPick === 'accent' ? onAccent : sfPick === 'paper' ? INK : WHITE;
+      const styleG = pick(['bold', 'caps', 'mixed', 'italic']);
+      const edge = sfPick === 'none' ? 'none' : pick(['bleed', 'inset', 'tag']);
+      const scaleG = 0.84 + R() * 0.34;
+      const sideTop = cfg.z[0] === 't';
+      const corner =
+        cfg.z === 'tr'
+          ? { right: 64, top: 72 }
+          : cfg.z === 'tl'
+          ? { left: 64, top: 72 }
+          : cfg.z === 'br'
+          ? { right: 64, bottom: 64 }
+          : { left: 64, bottom: 64 };
+      const widthG = edge === 'inset' ? 600 : 860;
+      const sizeG = Math.round(sizeFor(widthG) * scaleG);
+
+      const box: any = {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        alignItems,
+      };
+      if (edge === 'bleed') {
+        box.position = 'absolute';
+        box.left = 0;
+        box.right = 0;
+        box.padding = '30px 56px';
+        box.backgroundColor = surface;
+        if (sideTop) box.top = 0;
+        else box.bottom = 0;
+      } else if (edge === 'inset') {
+        box.position = 'absolute';
+        box.maxWidth = 640;
+        box.padding = '30px 34px';
+        box.backgroundColor = surface;
+        Object.assign(box, corner);
+      } else if (edge === 'tag') {
+        box.position = 'absolute';
+        box.maxWidth = 720;
+        box.paddingLeft = 26;
+        box.borderLeft = '14px solid ' + accent;
+        Object.assign(box, corner);
+      } else {
+        box.position = 'absolute';
+        box.maxWidth = 860;
+        Object.assign(box, ZONE[cfg.z] || ZONE.bl);
+      }
+
+      const needsScrim = edge !== 'inset' && edge !== 'bleed';
+      const t1 = edge === 'tag' ? WHITE : onSurf;
+      const t2 = edge === 'tag' ? accentOnPhoto : onSurf;
+
+      element = h(
+        'div',
+        { style: root },
+        needsScrim
+          ? h('div', {
+              style: {
+                position: 'absolute' as const,
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                display: 'flex',
+                backgroundImage: sideTop ? SCRIM_TOP : SCRIM_BOTTOM,
+              },
+            })
+          : null,
+        logoCorner(pick(['bl', 'br', 'tl', 'tr'])),
+        h('div', { style: box }, ...textNodes(styleG, sizeG, t1, t2))
       );
     } else {
       const top = cfg.z === 'tl';
