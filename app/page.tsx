@@ -792,28 +792,30 @@ export default function HomePage() {
     setImageError(null);
     setPaywall(false);
 
-    // 1) Generar copy
-        const fallback = ['siempre es buen momento para un snack express😎'];
-    let variants = fallback;
+    // 1) Generar copy EN PARALELO con la imagen. Antes iba en fila y costaba segundos.
+    const fallback = ['siempre es buen momento para un snack express😎'];
+    let variants: string[] = fallback;
     let headline = context.trim().slice(0, 40);
-    try {
-      const res = await fetch('/api/generate-copy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          context: context || 'tu promoción',
-          giro,
-          tone_of_voice: toneOfVoice,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.variants) && data.variants.length > 0) {
-        variants = data.variants;
-        if (data.headline) headline = data.headline;
+    const copyTask = (async () => {
+      try {
+        const res = await fetch('/api/generate-copy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            context: context || 'tu promoción',
+            giro,
+            tone_of_voice: toneOfVoice,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.variants) && data.variants.length > 0) {
+          variants = data.variants;
+          if (data.headline) headline = data.headline;
+        }
+      } catch {
+        // copy de respaldo
       }
-    } catch {
-      // copy de respaldo
-    }
+    })();
 
             // 2) Generar el fondo (sin texto) y componer el texto encima
     let finalImage: string | null = null;
@@ -841,6 +843,7 @@ export default function HomePage() {
         }),
       });
       const bgData = await bgRes.json();
+      await copyTask;
       if (!bgRes.ok || !bgData.image) {
         setResultImageError(true);
         setImageError(bgData.error || 'No pudimos generar tu imagen.');
