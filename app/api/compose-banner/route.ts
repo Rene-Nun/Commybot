@@ -247,7 +247,7 @@ export async function POST(req: Request) {
         ? h(
             'div',
             { style: { position: 'absolute' as const, display: 'flex', ...(ZONE[safeLogoZone(zone)] || ZONE.bl) } },
-            logoBox(132, 420, logoFor('none'))
+            logoBox(176, 520, logoFor('none'))
           )
         : null;
 
@@ -292,7 +292,7 @@ export async function POST(req: Request) {
 
     if (cfg.m === 'band') {
       const right = cfg.z === 'br' || cfg.z === 'tr';
-      const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(300, Math.round((logoW / logoH) * 112)) : 220;
+      const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(360, Math.round((logoW / logoH) * 150)) : 220;
       const bandCol = 1024 - 112 - bandLogoW - 28;
       const bandFont = Math.max(34, Math.min(60, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
       const col = h(
@@ -308,7 +308,7 @@ export async function POST(req: Request) {
         },
         ...textNodes('band', Math.min(bandFont, sizeFor(bandCol)), textOn, textOn)
       );
-      const lg = logoBox(112, 300, logoFor(cfg.sf));
+      const lg = logoBox(150, 360, logoFor(cfg.sf));
       const kids = right ? [col, lg] : [lg, col];
       element = h(
         'div',
@@ -346,7 +346,7 @@ export async function POST(req: Request) {
         },
         ...textNodes('panel', sizeFor(600), textOn, textOn)
       );
-      const lg = logoBox(150, 340, logoFor(cfg.sf));
+      const lg = logoBox(190, 400, logoFor(cfg.sf));
       const kids = right ? [col, lg] : [lg, col];
       element = h(
         'div',
