@@ -578,7 +578,7 @@ export default function HomePage() {
       img.onerror = () => resolve({ image: src, w: 512, h: 512 });
       img.src = src;
     });
-  // Tiñe el logo respetando su dibujo: pasa la tinta al color pedido y borra la placa blanca
+  // Tiñe el logo sin morderlo: si trae placa blanca la recorta; si es trazo fino, solo cambia el color
   const tintLogo = (src: string, color: string): Promise<string> =>
     new Promise((resolve) => {
       const img = new Image();
@@ -591,32 +591,34 @@ export default function HomePage() {
         x.drawImage(img, 0, 0);
         const d = x.getImageData(0, 0, c.width, c.height);
         const px = d.data;
-        const wantWhite = color.toUpperCase() === '#FFFFFF';
-        let total = 0;
-        let ink = 0;
-        let visible = 0;
-        for (let i = 0; i < px.length; i += 4) {
-          const a = px[i + 3];
-          if (a <= 40) continue;
-          visible++;
-          const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
-          total += a;
-          ink += a * (wantWhite ? 1 - lum : lum);
+        const W = c.width;
+        const H = c.height;
+        let ring = 0;
+        let ringLight = 0;
+        const step = Math.max(1, Math.round(Math.min(W, H) / 40));
+        for (let yy = 0; yy < H; yy += step) {
+          for (let xx = 0; xx < W; xx += step) {
+            if (xx > 2 && xx < W - 3 && yy > 2 && yy < H - 3) continue;
+            const i = (yy * W + xx) * 4;
+            if (px[i + 3] > 40) {
+              ring++;
+              if ((0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255 > 0.86) ringLight++;
+            }
+          }
         }
-        const coverage = visible / (c.width * c.height);
-        // Logo macizo (placa, círculo, insignia) o que ya es del color pedido: se usa tal cual
-        if (!total || coverage > 0.55 || ink / total < 0.08) return resolve(src);
-        for (let i = 0; i < px.length; i += 4) {
-          const a = px[i + 3];
-          if (a <= 0) continue;
-          const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
-          const keep = wantWhite ? 1 - lum : lum;
-          px[i + 3] = Math.round(a * Math.min(1, Math.max(0, (keep - 0.1) / 0.9)));
+        const hasPlate = ring > 0 && ringLight / ring > 0.45;
+        if (hasPlate) {
+          for (let i = 0; i < px.length; i += 4) {
+            const av = px[i + 3];
+            if (av === 0) continue;
+            const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+            px[i + 3] = Math.round(av * Math.min(1, Math.max(0, (0.86 - lum) / 0.12)));
+          }
+          x.putImageData(d, 0, 0);
         }
-        x.putImageData(d, 0, 0);
         x.globalCompositeOperation = 'source-in';
         x.fillStyle = color;
-        x.fillRect(0, 0, c.width, c.height);
+        x.fillRect(0, 0, W, H);
         resolve(c.toDataURL('image/png'));
       };
       img.onerror = () => resolve(src);
@@ -708,6 +710,8 @@ export default function HomePage() {
         finalImage = RESULT_IMAGE_PATH;
              } else {
         // Componer con Satori (texto profesional)
+        const logoIdx = logos.length ? pieceVariant % logos.length : 0;
+        const accentHex = palette.length ? palette[pieceVariant % palette.length] : palette[0];
         const compRes = await fetch('/api/compose-banner', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -715,12 +719,12 @@ export default function HomePage() {
             image: bgData.image,
             headline,
             name,
-            accent: palette[0],
-            logo: transparentLogos[0] || '',
-            logo_w: logoMeta[0]?.w || 0,
-            logo_h: logoMeta[0]?.h || 0,
-            logo_white: logoVariants[0]?.white || '',
-            logo_ink: logoVariants[0]?.ink || '',
+            accent: accentHex,
+            logo: transparentLogos[logoIdx] || '',
+            logo_w: logoMeta[logoIdx]?.w || 0,
+            logo_h: logoMeta[logoIdx]?.h || 0,
+            logo_white: logoVariants[logoIdx]?.white || '',
+            logo_ink: logoVariants[logoIdx]?.ink || '',
             variant: pieceVariant,
             font_family: fontFamily,
           }),
