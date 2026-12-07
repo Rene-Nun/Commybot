@@ -2149,6 +2149,3 @@ export default function HomePage() {
           </p>
         </footer>
       </div>
-    </main>
-  );
-}
