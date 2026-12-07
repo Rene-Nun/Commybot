@@ -60,44 +60,71 @@ export async function POST(req: Request) {
     const colors = palette.slice(0, 4).join(', ');
     // Cada pieza = escena + paleta de fondo. La paleta rota para que ninguna tanda salga del mismo tono.
     const ART = [
-      { e: "Repisa de madera junto a una ventana con azulejo talavera al fondo; luz de tarde lateral y fuerte; 50 mm, cámara a la altura del producto", p: "crema, madera y azul talavera", c: "sin personas, sin manos" },
-      { e: "Mostrador de granito con vitrina de dulces desenfocada al fondo; luz fría de tienda corregida; picado ligero de 25°, 35 mm", p: "gris piedra con acento rojo", c: "una persona mayor atendiendo del otro lado del mostrador, desenfocada, sin manos en primer plano" },
-      { e: "Mesa de comedor con mantel bordado y plato de barro; luz difusa de ventana; vista a nivel, 85 mm", p: "blanco roto y barro cocido", c: "una persona sentada a la mesa, plano medio y de perfil, sin manos en primer plano" },
-      { e: "Piso de concreto pulido con sombra dura del mediodía y muro encalado; contrapicado suave, 50 mm", p: "gris claro y blanco cal", c: "sin personas, sin manos" },
-      { e: "Banqueta junto a pared de ladrillo rojo y maceta de terracota; sol bajo de la mañana; 85 mm", p: "ladrillo, terracota y verde", c: "una persona caminando de fondo por la banqueta, de cuerpo entero y desenfocada" },
-      { e: "Muro pintado de mostaza con tubo de neón apagado; flash directo con sombra dura; 50 mm", p: "mostaza y negro", c: "una persona de pie recargada en el muro, plano medio, sin manos en primer plano" },
-      { e: "Piso de duela con alfombra de yute y planta de interior; luz rebotada suave; picado de 40°, 50 mm", p: "miel, yute y verde seco", c: "sin personas, sin manos" },
-      { e: "Mesa plegable de tianguis con manta de colores y toldo arriba; luz de día nublado; 35 mm", p: "rojo, amarillo y azul popular", c: "una persona de espaldas atendiendo el puesto del tianguis" },
-      { e: "Azotea con tinacos desenfocados y cielo de atardecer; contraluz cálido con destello; 50 mm", p: "naranja de atardecer y azul profundo", c: "sin personas, sin manos" },
-      { e: "Mesa de picnic de madera bajo la sombra de un árbol, con manchas de luz entre las hojas; 85 mm", p: "verde de follaje y dorado", c: "una persona sentada a la mesa de picnic, plano medio y de tres cuartos" },
-      { e: "Escaleras de concreto con barandal metálico; luz dura con sombras geométricas; contrapicado, 35 mm", p: "concreto y negro", c: "sin personas, sin manos" },
-      { e: "Vitrina de miscelánea con estantes metálicos; luz cenital fluorescente; 50 mm", p: "blanco frío y acentos surtidos", c: "una persona del otro lado del mostrador de la miscelánea, desenfocada" },
-      { e: "Muro de block pintado de rosa mexicano con buganvilia; sol directo y sombra de hojas; 85 mm", p: "rosa mexicano y magenta", c: "sin personas, sin manos" },
-      { e: "Mesa de mármol con reflejo tenue y luz rebotada de una ventana grande; 50 mm a nivel", p: "mármol cálido y gris", c: "sin personas, sin manos" },
-      { e: "Huacal de madera como base y muro de tabique enjalbegado; luz cálida de tarde; 50 mm", p: "madera clara y blanco sucio", c: "sin personas, sin manos" },
-      { e: "Fondo de manta cruda colgada con pliegues marcados; luz de ventana lateral; 85 mm", p: "crudo, arena y sombra suave", c: "una persona de cuerpo entero frente al fondo de manta, plano medio" },
-      { e: "Piso de caucho negro de gimnasio con reflejo de lámpara fría; picado de 30°, 35 mm", p: "negro y gris con acento lima", c: "una persona entrenando al fondo del gimnasio, desenfocada" },
-      { e: "Cancha de tenis con red desenfocada; sol alto y sombra nítida; 50 mm desde el nivel del piso", p: "verde cancha y blanco", c: "una sola persona muy al fondo, desenfocada, sin manos visibles" },
-      { e: "Taller con herramientas colgadas desenfocadas al fondo; luz mixta cálida; 50 mm", p: "óxido, gris y amarillo gastado", c: "una persona trabajando de espaldas en el taller, desenfocada" },
-      { e: "Fondo de papel continuo con un solo bloque de color y piso del mismo tono; luz suave grande; 85 mm", p: "un color plano fuerte y su sombra", c: "una persona de cuerpo entero sosteniendo el producto con las dos manos, plano medio" },
-      { e: "Calle de barrio con puesto de fruta desenfocado; luz de tarde, poca profundidad de campo; 85 mm", p: "verde, naranja y gris calle", c: "una sola persona de espaldas al fondo, desenfocada, sin manos visibles" },
-      { e: "Piso de loseta con cubeta metálica y trapos de cocina al lado; luz de ventana; picado alto, 35 mm", p: "blanco, azul y zinc", c: "sin personas, sin manos" },
-      { e: "Escritorio de madera con laptop cerrada y lámpara encendida; luz cálida nocturna; 50 mm", p: "nogal, negro y luz ámbar", c: "una persona sentada al escritorio, de espaldas y desenfocada" },
-      { e: "Banco de plaza con pasto y árboles desenfocados; luz de tarde dorada; 50 mm", p: "verde y dorado", c: "una persona sentada en la banca de la plaza, de cuerpo entero" },
-      { e: "Alfombra clara y pared de yeso lisa; luz suave frontal; 85 mm", p: "arena y blanco", c: "sin personas, sin manos" },
-      { e: "Estante de farmacia con cajas desenfocadas; luz blanca clínica; 50 mm", p: "blanco clínico y verde menta", c: "una persona de perfil tomando algo del estante, desenfocada" },
+    // Cada escena esta etiquetada con los tipos de producto donde tiene sentido.
+      { e: "Repisa de madera junto a una ventana con azulejo talavera al fondo; luz de tarde lateral y fuerte; 50 mm, cámara a la altura del producto", p: "crema, madera y azul talavera", c: "sin personas, sin manos" , t: ['comida', 'moda', 'cuidado', 'hogar'] },
+      { e: "Mostrador de granito con vitrina de dulces desenfocada al fondo; luz fría de tienda corregida; picado ligero de 25°, 35 mm", p: "gris piedra con acento rojo", c: "una persona mayor atendiendo del otro lado del mostrador, desenfocada, sin manos en primer plano" , t: ['comida', 'servicio'] },
+      { e: "Mesa de comedor con mantel bordado y plato de barro; luz difusa de ventana; vista a nivel, 85 mm", p: "blanco roto y barro cocido", c: "una persona sentada a la mesa, plano medio y de perfil, sin manos en primer plano" , t: ['comida', 'hogar', 'cuidado'] },
+      { e: "Piso de concreto pulido con sombra dura del mediodía y muro encalado; contrapicado suave, 50 mm", p: "gris claro y blanco cal", c: "sin personas, sin manos" , t: ['moda', 'hogar'] },
+      { e: "Banqueta junto a pared de ladrillo rojo y maceta de terracota; sol bajo de la mañana; 85 mm", p: "ladrillo, terracota y verde", c: "una persona caminando de fondo por la banqueta, de cuerpo entero y desenfocada" , t: ['moda', 'servicio'] },
+      { e: "Muro pintado de mostaza con tubo de neón apagado; flash directo con sombra dura; 50 mm", p: "mostaza y negro", c: "una persona de pie recargada en el muro, plano medio, sin manos en primer plano" , t: ['moda', 'servicio'] },
+      { e: "Piso de duela con alfombra de yute y planta de interior; luz rebotada suave; picado de 40°, 50 mm", p: "miel, yute y verde seco", c: "sin personas, sin manos" , t: ['hogar', 'cuidado', 'comida'] },
+      { e: "Mesa plegable de tianguis con manta de colores y toldo arriba; luz de día nublado; 35 mm", p: "rojo, amarillo y azul popular", c: "una persona de espaldas atendiendo el puesto del tianguis" , t: ['comida', 'moda', 'servicio'] },
+      { e: "Azotea con tinacos desenfocados y cielo de atardecer; contraluz cálido con destello; 50 mm", p: "naranja de atardecer y azul profundo", c: "sin personas, sin manos" , t: ['hogar', 'moda', 'servicio'] },
+      { e: "Mesa de picnic de madera bajo la sombra de un árbol, con manchas de luz entre las hojas; 85 mm", p: "verde de follaje y dorado", c: "una persona sentada a la mesa de picnic, plano medio y de tres cuartos" , t: ['comida', 'hogar'] },
+      { e: "Escaleras de concreto con barandal metálico; luz dura con sombras geométricas; contrapicado, 35 mm", p: "concreto y negro", c: "sin personas, sin manos" , t: ['moda', 'servicio'] },
+      { e: "Vitrina de miscelánea con estantes metálicos; luz cenital fluorescente; 50 mm", p: "blanco frío y acentos surtidos", c: "una persona del otro lado del mostrador de la miscelánea, desenfocada" , t: ['comida', 'servicio', 'cuidado'] },
+      { e: "Muro de block pintado de rosa mexicano con buganvilia; sol directo y sombra de hojas; 85 mm", p: "rosa mexicano y magenta", c: "sin personas, sin manos" , t: ['moda', 'cuidado'] },
+      { e: "Mesa de mármol con reflejo tenue y luz rebotada de una ventana grande; 50 mm a nivel", p: "mármol cálido y gris", c: "sin personas, sin manos" , t: ['cuidado', 'comida', 'hogar'] },
+      { e: "Huacal de madera como base y muro de tabique enjalbegado; luz cálida de tarde; 50 mm", p: "madera clara y blanco sucio", c: "sin personas, sin manos" , t: ['comida', 'hogar'] },
+      { e: "Fondo de manta cruda colgada con pliegues marcados; luz de ventana lateral; 85 mm", p: "crudo, arena y sombra suave", c: "una persona de cuerpo entero frente al fondo de manta, plano medio" , t: ['comida', 'moda', 'cuidado', 'hogar'] },
+      { e: "Piso de caucho negro de gimnasio con reflejo de lámpara fría; picado de 30°, 35 mm", p: "negro y gris con acento lima", c: "una persona entrenando al fondo del gimnasio, desenfocada" , t: ['moda', 'servicio'] },
+      { e: "Cancha de tenis con red desenfocada; sol alto y sombra nítida; 50 mm desde el nivel del piso", p: "verde cancha y blanco", c: "una sola persona muy al fondo, desenfocada, sin manos visibles" , t: ['moda'] },
+      { e: "Taller con herramientas colgadas desenfocadas al fondo; luz mixta cálida; 50 mm", p: "óxido, gris y amarillo gastado", c: "una persona trabajando de espaldas en el taller, desenfocada" , t: ['hogar', 'servicio'] },
+      { e: "Fondo de papel continuo con un solo bloque de color y piso del mismo tono; luz suave grande; 85 mm", p: "un color plano fuerte y su sombra", c: "una persona de cuerpo entero sosteniendo el producto con las dos manos, plano medio" , t: ['comida', 'moda', 'cuidado', 'hogar', 'servicio'] },
+      { e: "Calle de barrio con puesto de fruta desenfocado; luz de tarde, poca profundidad de campo; 85 mm", p: "verde, naranja y gris calle", c: "una sola persona de espaldas al fondo, desenfocada, sin manos visibles" , t: ['comida', 'servicio'] },
+      { e: "Piso de loseta con cubeta metálica y trapos de cocina al lado; luz de ventana; picado alto, 35 mm", p: "blanco, azul y zinc", c: "sin personas, sin manos" , t: ['hogar', 'comida'] },
+      { e: "Escritorio de madera con laptop cerrada y lámpara encendida; luz cálida nocturna; 50 mm", p: "nogal, negro y luz ámbar", c: "una persona sentada al escritorio, de espaldas y desenfocada" , t: ['hogar', 'servicio', 'cuidado'] },
+      { e: "Banco de plaza con pasto y árboles desenfocados; luz de tarde dorada; 50 mm", p: "verde y dorado", c: "una persona sentada en la banca de la plaza, de cuerpo entero" , t: ['comida', 'moda', 'servicio', 'hogar'] },
+      { e: "Alfombra clara y pared de yeso lisa; luz suave frontal; 85 mm", p: "arena y blanco", c: "sin personas, sin manos" , t: ['comida', 'moda', 'cuidado', 'hogar'] },
+      { e: "Estante de farmacia con cajas desenfocadas; luz blanca clínica; 50 mm", p: "blanco clínico y verde menta", c: "una persona de perfil tomando algo del estante, desenfocada" , t: ['cuidado', 'comida'] },
     ];
-    // Cada pieza recorre el catálogo con paso primo: 28 escenas antes de repetir.
-    const seedV = Number(body.variant);
-    const art = ART[Math.floor(Math.random() * ART.length)];
+    // El brief dice QUE ES el producto. La escena se sortea entre TODAS las compatibles
+    // (nunca menos de ocho) y solo se prefiere la que comparte palabras con el lugar real.
+    const brief = body.brief && typeof body.brief === 'object' ? body.brief : null;
+    const cat = String(brief?.cat || 'general');
+    const compat = ART.filter((a) => a.t.includes(cat));
+    const pool = compat.length >= 8 ? compat : ART;
+    const wordsOf = (t: string) =>
+      String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .split(/[^a-z0-9]+/).filter((w) => w.length > 4);
+    const briefWords = new Set(wordsOf(`${brief?.lugar || ''} ${brief?.luz || ''} ${brief?.que_es || ''}`));
+    const scored = pool.map((a) => ({
+      a,
+      s: wordsOf(`${a.e} ${a.p}`).filter((w) => briefWords.has(w)).length,
+    }));
+    const best = Math.max(0, ...scored.map((x) => x.s));
+    const top = scored.filter((x) => x.s >= best && x.s > 0).map((x) => x.a);
+    const cand = best > 0 && top.length >= 3 ? top : pool;
+    const art = cand[Math.floor(Math.random() * cand.length)];
     const hasImages = images.length > 0;
     const businessName = body.name || '';
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
+
+    // Lo que el brief del producto aporta a la escena: lugar, luz y publico.
+    const briefLines = brief
+      ? [
+          brief.lugar ? `Ese lugar existe de verdad y se reconoce: ${brief.lugar}.` : '',
+          brief.luz ? `La luz es ${brief.luz}.` : '',
+          brief.publico && /persona/.test(art.c) ? `La persona que aparece es de este público: ${brief.publico}.` : '',
+          brief.detalle ? `Del producto hay que respetar: ${brief.detalle}.` : '',
+        ].filter(Boolean).join('\n')
+      : '';
 
     // El prompt va como descripción seguida, sin viñetas ni encabezados:
     // el modelo dibuja literalmente cualquier línea que parezca un rótulo o una lista.
     const designRules = `Fotografía publicitaria cuadrada 1:1 para el negocio ${businessName || 'del barrio'}, que se dedica a ${giro || 'comercio'}. Es una foto de catálogo hecha con cámara profesional y luz creíble, no un diseño gráfico ni un cartel.
 La escena de esta pieza es ${art.e}, ${art.c}, con el fondo en tonos ${art.p}.
+${briefLines}
 El ambiente corresponde a lo que se anuncia: si la promoción habla de una temporada, una fiesta o una oferta concreta, la escena, la ropa, el clima y la luz lo respetan.
 El producto se ve exactamente como es en la realidad, con su empaque y su etiqueta originales, sin cambios, sin versiones nuevas, sin productos extra y sin repetirlo en el cuadro. ${sizeHint}.
 El producto está apoyado en la superficie de esa escena, con sombra de contacto y reflejo coherente; su línea de horizonte coincide con la del plano y su tamaño corresponde a lo que mide de verdad en ese lugar, sin flotar, sin halo de recorte y sin deformarse.
@@ -120,6 +147,10 @@ ${designRules}`
       'fondo completamente negro', 'escena nocturna oscura', 'producto pegado', 'producto flotando', 'halo de recorte', 'borde recortado visible',
     ];
     if (!/persona/.test(art.c)) negList.push('manos', 'dedos', 'personas');
+    if (brief?.evitar) {
+      String(brief.evitar).split(',').map((w) => w.trim()).filter((w) => w.length > 2).slice(0, 4)
+        .forEach((w) => negList.push(w));
+    }
     const neg = negList.join(', ');
 
     const requestBody: Record<string, unknown> = {
