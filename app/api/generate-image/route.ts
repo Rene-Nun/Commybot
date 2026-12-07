@@ -60,19 +60,38 @@ export async function POST(req: Request) {
     const colors = palette.slice(0, 4).join(', ');
     // Cada pieza = escena + paleta de fondo. La paleta rota para que ninguna tanda salga del mismo tono.
     const ART = [
-      { e: 'Producto solo en su entorno cotidiano (mesa, repisa, mostrador)', p: 'cálida: crema, madera y un acento naranja', c: 'sin personas, sin manos' },
-      { e: 'Estudio editorial con fondo de color profundo y sólido', p: 'azul marino o verde botella, con reflejo en la superficie', c: 'sin personas, sin manos' },
-      { e: 'Estudio minimalista, luz lateral dura y sombra muy marcada', p: 'blanco puro con sombra negra, alto contraste', c: 'sin personas, sin manos' },
-      { e: 'Persona usando o sosteniendo el producto', p: 'exterior urbano gris concreto con un acento saturado', c: 'una sola persona, plano medio, sin primer plano de dedos' },
-      { e: 'Cenital (flat lay) sobre superficie texturizada', p: 'terracota, papel kraft y verde olivo', c: 'vista desde arriba, sin personas' },
-      { e: 'Macro del empaque y su textura, primerísimo plano', p: 'fondo desenfocado en vino profundo y mostaza', c: 'sin personas, sin manos' },
-      { e: 'Local de barrio de fondo, desenfocado', p: 'los colores saturados del negocio, ambiente vivo', c: 'producto en primer plano, gente desenfocada al fondo, sin manos' },
-      { e: 'Composición gráfica con bloques de color plano y papel rasgado', p: 'dos colores fuertes de la marca sobre un neutro claro', c: 'producto recortado, sin personas' },
+      { e: "Repisa de madera junto a una ventana con azulejo talavera al fondo; luz de tarde lateral y fuerte; 50 mm, cámara a la altura del producto", p: "crema, madera y azul talavera", c: "sin personas, sin manos" },
+      { e: "Mostrador de granito con vitrina de dulces desenfocada al fondo; luz fría de tienda corregida; picado ligero de 25°, 35 mm", p: "gris piedra con acento rojo", c: "sin personas, sin manos" },
+      { e: "Mesa de comedor con mantel bordado y plato de barro; luz difusa de ventana; vista a nivel, 85 mm", p: "blanco roto y barro cocido", c: "sin personas, sin manos" },
+      { e: "Piso de concreto pulido con sombra dura del mediodía y muro encalado; contrapicado suave, 50 mm", p: "gris claro y blanco cal", c: "sin personas, sin manos" },
+      { e: "Banqueta junto a pared de ladrillo rojo y maceta de terracota; sol bajo de la mañana; 85 mm", p: "ladrillo, terracota y verde", c: "sin personas, sin manos" },
+      { e: "Muro pintado de mostaza con tubo de neón apagado; flash directo con sombra dura; 50 mm", p: "mostaza y negro", c: "sin personas, sin manos" },
+      { e: "Piso de duela con alfombra de yute y planta de interior; luz rebotada suave; picado de 40°, 50 mm", p: "miel, yute y verde seco", c: "sin personas, sin manos" },
+      { e: "Mesa plegable de tianguis con manta de colores y toldo arriba; luz de día nublado; 35 mm", p: "rojo, amarillo y azul popular", c: "una sola persona de espaldas al fondo, desenfocada, sin manos visibles" },
+      { e: "Azotea con tinacos desenfocados y cielo de atardecer; contraluz cálido con destello; 50 mm", p: "naranja de atardecer y azul profundo", c: "sin personas, sin manos" },
+      { e: "Mesa de picnic de madera bajo la sombra de un árbol, con manchas de luz entre las hojas; 85 mm", p: "verde de follaje y dorado", c: "sin personas, sin manos" },
+      { e: "Cocina con tarja de acero y azulejo blanco; luz cálida de tungsteno; 50 mm en picado", p: "blanco, acero y ámbar", c: "sin personas, sin manos" },
+      { e: "Refrigerador abierto con luz interior fría y estantes desenfocados; 50 mm de frente", p: "azul frío y blanco", c: "sin personas, sin manos" },
+      { e: "Escaleras de concreto con barandal metálico; luz dura con sombras geométricas; contrapicado, 35 mm", p: "concreto y negro", c: "sin personas, sin manos" },
+      { e: "Vitrina de miscelánea con estantes metálicos; luz cenital fluorescente; 50 mm", p: "blanco frío y acentos surtidos", c: "sin personas, sin manos" },
+      { e: "Muro de block pintado de rosa mexicano con buganvilia; sol directo y sombra de hojas; 85 mm", p: "rosa mexicano y magenta", c: "sin personas, sin manos" },
+      { e: "Mesa de mármol con reflejo tenue y luz rebotada de una ventana grande; 50 mm a nivel", p: "mármol cálido y gris", c: "sin personas, sin manos" },
+      { e: "Huacal de madera como base y muro de tabique enjalbegado; luz cálida de tarde; 50 mm", p: "madera clara y blanco sucio", c: "sin personas, sin manos" },
+      { e: "Fondo de manta cruda colgada con pliegues marcados; luz de ventana lateral; 85 mm", p: "crudo, arena y sombra suave", c: "sin personas, sin manos" },
+      { e: "Piso de caucho negro de gimnasio con reflejo de lámpara fría; picado de 30°, 35 mm", p: "negro y gris con acento lima", c: "sin personas, sin manos" },
+      { e: "Cancha de tenis con red desenfocada; sol alto y sombra nítida; 50 mm desde el nivel del piso", p: "verde cancha y blanco", c: "una sola persona muy al fondo, desenfocada, sin manos visibles" },
+      { e: "Taller con herramientas colgadas desenfocadas al fondo; luz mixta cálida; 50 mm", p: "óxido, gris y amarillo gastado", c: "sin personas, sin manos" },
+      { e: "Fondo de papel continuo con un solo bloque de color y piso del mismo tono; luz suave grande; 85 mm", p: "un color plano fuerte y su sombra", c: "sin personas, sin manos" },
+      { e: "Calle de barrio con puesto de fruta desenfocado; luz de tarde, poca profundidad de campo; 85 mm", p: "verde, naranja y gris calle", c: "una sola persona de espaldas al fondo, desenfocada, sin manos visibles" },
+      { e: "Piso de loseta con cubeta metálica y trapos de cocina al lado; luz de ventana; picado alto, 35 mm", p: "blanco, azul y zinc", c: "sin personas, sin manos" },
+      { e: "Escritorio de madera con laptop cerrada y lámpara encendida; luz cálida nocturna; 50 mm", p: "nogal, negro y luz ámbar", c: "sin personas, sin manos" },
+      { e: "Banco de plaza con pasto y árboles desenfocados; luz de tarde dorada; 50 mm", p: "verde y dorado", c: "sin personas, sin manos" },
+      { e: "Alfombra clara y pared de yeso lisa; luz suave frontal; 85 mm", p: "arena y blanco", c: "sin personas, sin manos" },
+      { e: "Estante de farmacia con cajas desenfocadas; luz blanca clínica; 50 mm", p: "blanco clínico y verde menta", c: "sin personas, sin manos" },
     ];
-
-    const seed = Number(body.variant);
-    const art = ART[Number.isFinite(seed) ? Math.abs(Math.floor(seed)) % ART.length : Math.floor(Math.random() * ART.length)];
-    const artDirection = art.e + ' (' + art.c + '). Paleta del fondo: ' + art.p + '.';
+    // Cada pieza recorre el catálogo con paso primo: 28 escenas antes de repetir.
+    const seedV = Number(body.variant);
+    const art = ART[Number.isFinite(seedV) ? Math.abs(Math.floor(seedV)) * 13 % ART.length : Math.floor(Math.random() * ART.length)];
     const hasImages = images.length > 0;
     const businessName = body.name || '';
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
@@ -83,6 +102,7 @@ export async function POST(req: Request) {
 La escena de esta pieza es ${art.e}, ${art.c}, con el fondo en tonos ${art.p}.
 El ambiente corresponde a lo que se anuncia: si la promoción habla de una temporada, una fiesta o una oferta concreta, la escena, la ropa, el clima y la luz lo respetan.
 El producto se ve exactamente como es en la realidad, con su empaque y su etiqueta originales, sin cambios, sin versiones nuevas, sin productos extra y sin repetirlo en el cuadro. ${sizeHint}.
+El producto está apoyado en la superficie de esa escena, con sombra de contacto y reflejo coherente; su línea de horizonte coincide con la del plano y su tamaño corresponde a lo que mide de verdad en ese lugar, sin flotar, sin halo de recorte y sin deformarse.
 La composición deja aire limpio en una franja del cuadro, arriba o abajo, con unos 90 píxeles de margen y sin objetos ahí, porque el diseño se completa después. Nada toca los bordes.
 La paleta dominante es la del fondo descrito y usa ${colors || 'los colores vivos del negocio'} solo como acento de marca, nunca como baño general.
 Se ve moderna, sencilla y con un solo punto focal.` + '\n' +
@@ -99,7 +119,7 @@ ${designRules}`
       'logotipos inventados', 'marca de agua', 'iconos', 'flechas', 'marcos', 'recuadros',
       'collage', 'infografía', 'varias fotos', 'producto repetido', 'empaque extra',
       'borroso', 'baja calidad', 'deformado', 'desordenado',
-      'fondo completamente negro', 'escena nocturna oscura',
+      'fondo completamente negro', 'escena nocturna oscura', 'producto pegado', 'producto flotando', 'halo de recorte', 'borde recortado visible',
     ];
     if (!/persona/.test(art.c)) negList.push('manos', 'dedos', 'personas');
     const neg = negList.join(', ');
