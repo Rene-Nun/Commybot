@@ -58,36 +58,39 @@ export async function POST(req: Request) {
     }
 
     const colors = palette.slice(0, 4).join(', ');
+    // Cada pieza = escena + paleta de fondo. La paleta rota para que ninguna tanda salga del mismo tono.
     const ART = [
-      'Foto real de producto en entorno cotidiano, luz natural cálida, poca profundidad de campo.',
-      'Producto sobre fondo de color plano NEUTRO (crema, arena o gris piedra), sombra suave y mucho aire.',
-      'Estudio minimalista: fondo degradado claro (crema o gris), luz lateral dura, sombra marcada, sensación editorial.',
-      'Escena lifestyle con persona usando el producto, movimiento natural, encuadre descentrado.',
-      'Cenital (flat lay) sobre superficie texturizada clara (madera, lino, mármol, papel kraft), elementos desordenados a propósito.',
-      'Plano detalle: textura y empaque en primerísimo plano, fondo desenfocado, alto contraste.',
-      'Escena real de tienda o local de barrio mexicano, luz de tarde, gente alrededor desenfocada, ambiente auténtico.',
-      'Composición gráfica: producto sobre bloques de color plano y papel rasgado, estilo editorial moderno.',
+      { e: 'Foto real del producto en su entorno cotidiano, luz de tarde', p: 'cálida: crema, madera y un acento naranja' },
+      { e: 'Estudio editorial con fondo de color profundo y sólido', p: 'azul marino o verde botella, con reflejo en la superficie' },
+      { e: 'Estudio minimalista, luz lateral dura y sombra muy marcada', p: 'blanco puro con sombra negra, alto contraste' },
+      { e: 'Escena lifestyle con una persona usando el producto, encuadre descentrado', p: 'exterior urbano gris concreto con un acento saturado' },
+      { e: 'Cenital (flat lay) sobre superficie texturizada', p: 'terracota, papel kraft y verde olivo' },
+      { e: 'Plano detalle del empaque y su textura, primerísimo plano', p: 'fondo desenfocado en vino profundo y mostaza' },
+      { e: 'Escena real de tienda o local de barrio, gente desenfocada alrededor', p: 'los colores saturados del negocio, ambiente vivo' },
+      { e: 'Composición gráfica con bloques de color plano y papel rasgado', p: 'dos colores fuertes de la marca sobre un neutro claro' },
     ];
     const seed = Number(body.variant);
-    const artDirection = Number.isFinite(seed)
-      ? ART[Math.abs(Math.floor(seed)) % ART.length]
-      : ART[Math.floor(Math.random() * ART.length)];
+    const art = ART[Number.isFinite(seed) ? Math.abs(Math.floor(seed)) % ART.length : Math.floor(Math.random() * ART.length)];
+    const artDirection = art.e + '. Paleta del fondo: ' + art.p + '.';
     const hasImages = images.length > 0;
     const businessName = body.name || '';
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
 
     const designRules = `Diseña una imagen cuadrada (1:1) para redes sociales (Instagram/Facebook) de ${businessName || 'un negocio local'} (giro: ${giro || 'local'}).
 Debe verse como un anuncio profesional, moderno, innovador y de alta calidad.
+- Brief de la campaña: ${context}. La escena, la ropa, el clima y la luz deben ser coherentes con ese brief. Si el brief habla de una temporada, fiesta o promoción, respétala (nada de playa en diciembre).
 
 Reglas:
 - NO AÑADAS texto, títulos, subtítulos ni letras nuevas a la imagen (el texto se coloca después por separado).
 - NO inventes precios, direcciones, teléfonos, horarios, nombres ni ningún dato.
-- Usa una paleta afín a la marca: ${colors || 'colores vivos'}, pero NO la repitas en cada pieza: alterna con neutros (crema, arena, gris piedra) y deja que el producto aporte el color.
+- Colores de marca (acento, no fondo obligatorio): ${colors || 'colores vivos'}.
+- El fondo debe tener SU PROPIO color. Si la marca es clara, el fondo puede ser oscuro y viceversa. PROHIBIDO que la mayoría de las piezas salgan en beige, crema o arena: alterna claros, oscuros de color (azul, vino, verde) y saturados.
 - Dirección de arte para esta pieza: ${artDirection}
 - ESCALA: ${sizeHint}. Si aparece una persona, el empaque debe guardar proporción real con su mano y su cuerpo. No agrandes el producto para llenar el encuadre.
 - PROHIBIDO el fondo negro total o las escenas casi negras de cuerpo entero: el negro solo puede ser una sombra o un acento pequeño.
 - Varía la composición en cada pieza: cambia ángulo, distancia y luz. No repitas el mismo encuadre de siempre.
 - Deja despejada al menos una esquina, con 90 px de margen y sin producto ni objetos: ahí se coloca el texto y el logo después. El producto no debe tocar los bordes.
+- Si el producto es calzado, ropa o va apoyado en el piso, deja libre una franja limpia (arriba o abajo) para el texto.
 - Sé creativo: fondos realistas relacionados con el producto o el negocio, escenas de personas usando o disfrutando el producto, texturas y composiciones atractivas. Evita plantillas planas y genéricas.`;
 
     const prompt = hasImages
