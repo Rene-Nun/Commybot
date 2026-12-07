@@ -450,35 +450,48 @@ export default function HomePage() {
     if (valid.length < files.length)
       setError('Algunos archivos fueron ignorados (formato no válido o > 5MB).');
     if (valid.length === 0) return;
-        const newLogos = await readFiles(valid);
+    const newLogos = await readFiles(valid);
     setLogos((prev) => [...prev, ...newLogos]);
 
-    // Quitar el fondo de cada logo (Replicate)
+    // 1) La IA redibuja el logo en limpio (fondo magenta) 2) se recorta 3) se sacan variantes
     for (const logo of newLogos) {
       try {
-        const res = await fetch('/api/remove-bg', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ logo: logo.preview }),
-        });
-                const data = await res.json();
-        if (data.image) {
-          const trimmed = await trimLogo(data.image);
-          const white = await tintLogo(trimmed.image, '#FFFFFF');
-          const ink = await tintLogo(trimmed.image, '#111111');
-          setTransparentLogos((prev) => [...prev, trimmed.image]);
-          setLogoMeta((prev) => [...prev, { w: trimmed.w, h: trimmed.h }]);
-          setLogoVariants((prev) => [...prev, { color: trimmed.image, white, ink }]);
-        } else {
-          setError('Quitar fondo falló: ' + (data.error || 'error desconocido'));
+        let clean = '';
+        try {
+          const ai = await fetch('/api/logo-master', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ logo: logo.preview }),
+          });
+          const aiData = await ai.json();
+          if (ai.ok && aiData.image) clean = await keyChroma(aiData.image);
+        } catch {
+          clean = '';
         }
-            } catch (e) {
-        setError('No se pudo quitar el fondo del logo: ' + (e instanceof Error ? e.message : 'error'));
+        if (!clean) {
+          const res = await fetch('/api/remove-bg', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ logo: logo.preview }),
+          });
+          const data = await res.json();
+          if (data.image) clean = data.image;
+          else {
+            setError('No se pudo preparar el logo: ' + (data.error || 'error desconocido'));
+            continue;
+          }
+        }
+        const trimmed = await trimLogo(clean);
+        const white = await inkLogo(trimmed.image, '#FFFFFF');
+        const ink = await inkLogo(trimmed.image, '#111111');
+        setTransparentLogos((prev) => [...prev, trimmed.image]);
+        setLogoMeta((prev) => [...prev, { w: trimmed.w, h: trimmed.h }]);
+        setLogoVariants((prev) => [...prev, { color: trimmed.image, white, ink }]);
+      } catch (e) {
+        setError('No se pudo preparar el logo: ' + (e instanceof Error ? e.message : 'error'));
       }
     }
   };
-
-      
 
   const addProductImages = async (files: File[]) => {
     setError(null);
@@ -578,8 +591,46 @@ export default function HomePage() {
       img.onerror = () => resolve({ image: src, w: 512, h: 512 });
       img.src = src;
     });
-  // Tiñe el logo sin morderlo: si trae placa blanca la recorta; si es trazo fino, solo cambia el color
-  const tintLogo = (src: string, color: string): Promise<string> =>
+  // Quita el fondo magenta del logo que redibuja la IA y deja transparencia limpia
+  const keyChroma = (src: string): Promise<string> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const x = c.getContext('2d');
+        if (!x) return resolve('');
+        x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height);
+        const px = d.data;
+        let solid = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const r = px[i];
+          const g = px[i + 1];
+          const b = px[i + 2];
+          const mag = Math.max(0, Math.min(r, b) - g);
+          if (mag > 150) {
+            px[i + 3] = 0;
+            continue;
+          }
+          if (mag > 0) {
+            px[i] = Math.max(g, r - mag);
+            px[i + 2] = Math.max(g, b - mag);
+          }
+          if (mag > 22) px[i + 3] = Math.round(px[i + 3] * (1 - (mag - 22) / 128));
+          if (px[i + 3] > 40) solid++;
+        }
+        if (solid < (px.length / 4) * 0.012) return resolve('');
+        x.putImageData(d, 0, 0);
+        resolve(c.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve('');
+      img.src = src;
+    });
+
+  // Pinta el logo de un color sin tocar su silueta
+  const inkLogo = (src: string, color: string): Promise<string> =>
     new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
@@ -589,36 +640,9 @@ export default function HomePage() {
         const x = c.getContext('2d');
         if (!x) return resolve(src);
         x.drawImage(img, 0, 0);
-        const d = x.getImageData(0, 0, c.width, c.height);
-        const px = d.data;
-        const W = c.width;
-        const H = c.height;
-        let ring = 0;
-        let ringLight = 0;
-        const step = Math.max(1, Math.round(Math.min(W, H) / 40));
-        for (let yy = 0; yy < H; yy += step) {
-          for (let xx = 0; xx < W; xx += step) {
-            if (xx > 2 && xx < W - 3 && yy > 2 && yy < H - 3) continue;
-            const i = (yy * W + xx) * 4;
-            if (px[i + 3] > 40) {
-              ring++;
-              if ((0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255 > 0.86) ringLight++;
-            }
-          }
-        }
-        const hasPlate = ring > 0 && ringLight / ring > 0.45;
-        if (hasPlate) {
-          for (let i = 0; i < px.length; i += 4) {
-            const av = px[i + 3];
-            if (av === 0) continue;
-            const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
-            px[i + 3] = Math.round(av * Math.min(1, Math.max(0, (0.86 - lum) / 0.12)));
-          }
-          x.putImageData(d, 0, 0);
-        }
         x.globalCompositeOperation = 'source-in';
         x.fillStyle = color;
-        x.fillRect(0, 0, W, H);
+        x.fillRect(0, 0, c.width, c.height);
         resolve(c.toDataURL('image/png'));
       };
       img.onerror = () => resolve(src);
@@ -686,7 +710,7 @@ export default function HomePage() {
       const sizeHint = /(peque|mini|snack|individual|porci[oó]n|bolsita|chico|personal)/i.test(
         context
       )
-        ? 'producto en presentación reducida: el empaque debe verse claramente más chico que el estándar, comparable a la palma de una mano; nunca del tamaño de una caja familiar'
+        ? 'producto en presentación reducida: el empaque debe verse claramente más chico que el estándar, nunca del tamaño de una caja familiar; se ve individual, de una sola porción'
         : 'tamaño estándar del producto, a escala real';
       const pieceVariant = layoutTick.current++;
       const bgRes = await fetch('/api/generate-image', {
