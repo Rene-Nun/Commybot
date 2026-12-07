@@ -594,7 +594,9 @@ export default function HomePage() {
         const od = ox.getImageData(0, 0, w, h);
         const op = od.data;
         for (let i = 0; i < op.length; i += 4) {
-          if (op[i + 3] < 110) op[i + 3] = 0;
+          const av = op[i + 3];
+          if (av < 60) op[i + 3] = 0;
+          else if (av < 190) op[i + 3] = Math.round(((av - 60) * 255) / 130);
           else op[i + 3] = 255;
         }
         ox.putImageData(od, 0, 0);
@@ -720,6 +722,27 @@ export default function HomePage() {
       img.src = src;
     });
 
+  // Brillo medio del fondo: decide si el logo va en blanco, en tinta o en su color
+  const avgLum = (src: string): Promise<number> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = 48;
+        c.height = 48;
+        const x = c.getContext('2d');
+        if (!x) return resolve(0);
+        x.drawImage(img, 0, 0, 48, 48);
+        const d = x.getImageData(0, 0, 48, 48).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4)
+          sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        resolve(Math.round(sum / (d.length / 4)));
+      };
+      img.onerror = () => resolve(0);
+      img.src = src;
+    });
+
   // Pinta el logo de un color sin tocar su silueta
   const inkLogo = (src: string, color: string): Promise<string> =>
     new Promise((resolve) => {
@@ -828,7 +851,7 @@ export default function HomePage() {
         let plan: { franja_libre?: string; producto?: string } | null = null;
         try {
           const pCtrl = new AbortController();
-          const pTimer = setTimeout(() => pCtrl.abort(), 6000);
+          const pTimer = setTimeout(() => pCtrl.abort(), 3000);
           const pRes = await fetch('/api/plan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -847,6 +870,7 @@ export default function HomePage() {
         // Componer con Satori (texto profesional)
         const logoIdx = logos.length ? pieceVariant % logos.length : 0;
         const accentHex = palette.length ? palette[pieceVariant % palette.length] : palette[0];
+        const bgLum = await avgLum(bgData.image);
         const compRes = await fetch('/api/compose-banner', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -860,6 +884,7 @@ export default function HomePage() {
             logo_h: logoMeta[logoIdx]?.h || 0,
             logo_white: logoVariants[logoIdx]?.white || '',
             logo_ink: logoVariants[logoIdx]?.ink || '',
+            logo_lum: bgLum,
             variant: pieceVariant,
             plan,
             font_family: fontFamily,
