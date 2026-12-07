@@ -95,16 +95,35 @@ async function firstFace(slug: string, weights: number[], italic = false) {
   return null;
 }
 
+const FACE_CACHE = new Map<string, ArrayBuffer | null>();
+
+async function faceCached(slug: string, weight: number, italic = false) {
+  const k = slug + '|' + weight + '|' + italic;
+  if (FACE_CACHE.has(k)) return FACE_CACHE.get(k) as ArrayBuffer | null;
+  const b = await fetchFace(slug, weight, italic);
+  FACE_CACHE.set(k, b);
+  return b;
+}
+
 async function loadFonts(family: string | null) {
   const name = family || 'Inter';
   const slug = fontSlug(name);
-  const display =
-    (await firstFace(slug, [800, 700, 600])) || (await firstFace('inter', [800, 700]));
-  const body = (await firstFace(slug, [400, 500])) || display;
-  const italic =
-    (await firstFace(slug, [800, 700], true)) || (await firstFace('inter', [800, 700], true));
+  // las tres caras a la vez: antes se pedian en fila y cada una costaba una ida y vuelta
+  const [d800, d400, it] = await Promise.all([
+    faceCached(slug, 800),
+    faceCached(slug, 400),
+    faceCached(slug, 800, true),
+  ]);
+  let display = d800;
+  let body = d400;
+  if (!display) {
+    const [i8, i4] = await Promise.all([faceCached('inter', 800), faceCached('inter', 400)]);
+    display = i8;
+    body = body || i4;
+  }
+  body = body || display;
   if (!display || !body) throw new Error('No se pudo cargar la tipografía');
-  return { name, display, body, italic };
+  return { name, display, body, italic: it || null };
 }
 
 function rgb(hex: string) {
@@ -166,6 +185,7 @@ export async function POST(req: Request) {
     const logoInk: string = body.logo_ink || '';
     const logoW = Number(body.logo_w) || 0;
     const logoH = Number(body.logo_h) || 0;
+    const logoLum = Number(body.logo_lum) || 0;
 
     if (!image) return NextResponse.json({ error: 'Falta la imagen de fondo' }, { status: 400 });
 
@@ -237,6 +257,13 @@ export async function POST(req: Request) {
       if (sf === 'paper') return logoInk || logoColor;
       if (sf === 'ink') return logoWhite || logoColor;
       if (sf === 'accent') return onAccent === INK ? logoInk || logoColor : logoWhite || logoColor;
+      // Sobre foto manda el brillo del area: blanco en lo oscuro, tinta en lo claro,
+      // y el color original de la marca cuando el fondo admite los dos.
+      if (logoLum > 0) {
+        if (logoLum < 110) return logoWhite || logoColor;
+        if (logoLum > 182) return logoInk || logoColor;
+        return logoColor || logoWhite;
+      }
       return logoWhite || logoColor;
     };
 
@@ -255,6 +282,9 @@ export async function POST(req: Request) {
       return h('img', { src, style: { width: maxW, height: maxH, objectFit: 'contain' as const } });
     };
 
+    // Tres alturas que se alternan: 148, 176 y 198 px. Ni chico ni tapando la foto.
+    const LOGO_H = [148, 176, 198][Math.abs(Number(body.variant) || 0) % 3];
+
     // Si el logo caería en la misma hilera que el texto, se manda a la esquina opuesta en diagonal
     const safeLogoZone = (zone: string) => {
       const textRow = cfg.z === 'tl' || cfg.z === 'tr' ? 't' : cfg.z === 'center' ? 'c' : 'b';
@@ -267,7 +297,7 @@ export async function POST(req: Request) {
         ? h(
             'div',
             { style: { position: 'absolute' as const, display: 'flex', ...(ZONE[safeLogoZone(zone)] || ZONE.bl) } },
-            logoBox(176, 520, logoFor('none'))
+            logoBox(LOGO_H, LOGO_H * 3, logoFor('none'))
           )
         : null;
 
@@ -276,16 +306,16 @@ export async function POST(req: Request) {
         display: 'flex' as const,
         fontSize: size,
         fontWeight: 800,
-        lineHeight: 1.0,
+        lineHeight: 1.06,
         letterSpacing: -1,
         color: c1,
         textAlign: align,
       };
       if (style === 'caps') {
         return [
-          h('div', { style: { ...base, letterSpacing: -3, lineHeight: 0.95, textTransform: 'uppercase' as const } }, t[0]),
+          h('div', { style: { ...base, letterSpacing: -2, lineHeight: 1.02, textTransform: 'uppercase' as const } }, t[0]),
           t[1]
-            ? h('div', { style: { ...base, color: c2, letterSpacing: -3, lineHeight: 0.95, textTransform: 'uppercase' as const } }, t[1])
+            ? h('div', { style: { ...base, color: c2, letterSpacing: -2, lineHeight: 1.02, textTransform: 'uppercase' as const } }, t[1])
             : null,
         ];
       }
@@ -312,7 +342,8 @@ export async function POST(req: Request) {
 
     if (cfg.m === 'band') {
       const right = cfg.z === 'br' || cfg.z === 'tr';
-      const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(360, Math.round((logoW / logoH) * 150)) : 220;
+      const BAND_H = [120, 150, 172][Math.abs(Number(body.variant) || 0) % 3];
+      const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(BAND_H * 3, Math.round((logoW / logoH) * BAND_H)) : 220;
       const bandCol = 1024 - 112 - bandLogoW - 28;
       const bandFont = Math.max(34, Math.min(60, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
       const col = h(
@@ -328,7 +359,7 @@ export async function POST(req: Request) {
         },
         ...textNodes('band', Math.min(bandFont, sizeFor(bandCol)), textOn, textOn)
       );
-      const lg = logoBox(150, 360, logoFor(cfg.sf));
+      const lg = logoBox(BAND_H, BAND_H * 3, logoFor(cfg.sf));
       const kids = right ? [col, lg] : [lg, col];
       element = h(
         'div',
@@ -366,7 +397,8 @@ export async function POST(req: Request) {
         },
         ...textNodes('panel', sizeFor(600), textOn, textOn)
       );
-      const lg = logoBox(190, 400, logoFor(cfg.sf));
+      const PANEL_H = [160, 190, 210][Math.abs(Number(body.variant) || 0) % 3];
+      const lg = logoBox(PANEL_H, PANEL_H * 2.1, logoFor(cfg.sf));
       const kids = right ? [col, lg] : [lg, col];
       element = h(
         'div',
