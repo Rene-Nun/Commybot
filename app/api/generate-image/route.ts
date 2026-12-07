@@ -131,12 +131,12 @@ ${designRules}`
       n: 1,
       response_format: 'b64_json',
       prompt_extend: true,
-      thinking: true,
+      thinking: false,
       negative_prompt: neg,
     };
 
     if (hasImages) {
-      requestBody.image = images.length === 1 ? images[0] : images;
+      requestBody.image = images.length === 1 ? images[0] : images.slice(0, 3);
     }
 
     const res = await fetch(DASHSCOPE_URL, {
