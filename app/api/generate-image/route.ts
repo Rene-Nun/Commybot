@@ -82,17 +82,16 @@ export async function POST(req: Request) {
     const designRules = `Fotografía publicitaria cuadrada 1:1 para el negocio ${businessName || 'del barrio'}, que se dedica a ${giro || 'comercio'}. Es una foto de catálogo hecha con cámara profesional y luz creíble, no un diseño gráfico ni un cartel.
 La escena de esta pieza es ${art.e}, ${art.c}, con el fondo en tonos ${art.p}.
 El ambiente corresponde a lo que se anuncia: si la promoción habla de una temporada, una fiesta o una oferta concreta, la escena, la ropa, el clima y la luz lo respetan.
-Cada producto se ve exactamente como es en la realidad, con su empaque y su etiqueta originales, sin cambios, sin versiones nuevas, sin piezas extra y sin repetir el mismo empaque dos veces en el cuadro. ${sizeHint}.
+El producto se ve exactamente como es en la realidad, con su empaque y su etiqueta originales, sin cambios, sin versiones nuevas, sin productos extra y sin repetirlo en el cuadro. ${sizeHint}.
 La composición deja aire limpio en una franja del cuadro, arriba o abajo, con unos 90 píxeles de margen y sin objetos ahí, porque el diseño se completa después. Nada toca los bordes.
 La paleta dominante es la del fondo descrito y usa ${colors || 'los colores vivos del negocio'} solo como acento de marca, nunca como baño general.
 Se ve moderna, sencilla y con un solo punto focal.` + '\n' +
       `Es una sola fotografía, sin collage ni capas gráficas.`;
 
-    const refRule =
-      images.length > 1
-        ? `En esta foto salen JUNTOS todos los productos de las imágenes de referencia: cada uno completo, de frente, a escala real y sin taparse entre sí. No omitas ninguno y no agregues productos que no estén en las referencias. Conserva el empaque y la etiqueta de cada uno tal como son.`
-        : `Usa el producto de la imagen de referencia, con su empaque y su etiqueta intactos, dentro de la escena que sigue.`;
-    const prompt = hasImages ? refRule + '\n' + designRules : designRules;
+    const prompt = hasImages
+      ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, PRESERVANDO su empaque y etiquetas tal como son. No añadas texto nuevo.
+${designRules}`
+      : designRules;
 
     const negList = [
       'texto añadido', 'letras sueltas', 'palabras inventadas', 'tipografía decorativa',
@@ -111,7 +110,7 @@ Se ve moderna, sencilla y con un solo punto focal.` + '\n' +
       size: '1024x1024',
       n: 1,
       response_format: 'b64_json',
-      prompt_extend: false,
+      prompt_extend: true,
       thinking: true,
       negative_prompt: neg,
     };
