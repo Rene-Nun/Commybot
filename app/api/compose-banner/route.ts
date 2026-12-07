@@ -31,6 +31,8 @@ const LAYOUTS = [
   { m: 'wash', z: 'bl', s: 'caps', lg: 'tr', sf: 'accent' },
   { m: 'plain', z: 'br', s: 'italic', lg: 'bl', sf: 'none' },
   { m: 'panel', z: 'br', s: 'panel', lg: 'panel', sf: 'paper' },
+  { m: 'band', z: 'tl', s: 'band', lg: 'band', sf: 'paper' },
+  { m: 'band', z: 'tr', s: 'band', lg: 'band', sf: 'ink' },
 ];
 
 const ZONE: Record<string, Record<string, any>> = {
@@ -170,7 +172,21 @@ export async function POST(req: Request) {
     const onAccent = bright > 150 ? INK : WHITE;
     const accentOnPhoto = bright < 90 ? WHITE : accent;
 
-    const idx = Math.abs(Number(body.variant) || 0) % LAYOUTS.length;
+    // El plan de visión dice dónde quedó libre el fondo: solo se usan layouts que quepan ahí
+    const rawPlan = body.plan && typeof body.plan === 'object' ? body.plan : null;
+    const libre =
+      rawPlan && typeof rawPlan.franja_libre === 'string' ? rawPlan.franja_libre.toLowerCase() : '';
+    const cabe = (z: string) => {
+      if (!libre || libre === 'ninguna') return true;
+      if (libre === 'arriba') return z[0] === 't';
+      if (libre === 'abajo') return z[0] === 'b';
+      if (libre === 'izquierda') return z[1] === 'l';
+      if (libre === 'derecha') return z[1] === 'r';
+      return true;
+    };
+    const pool = LAYOUTS.map((c, i) => ({ c, i })).filter((x) => cabe(x.c.z));
+    const order = pool.length > 0 ? pool : LAYOUTS.map((c, i) => ({ c, i }));
+    const idx = order[Math.abs(Number(body.variant) || 0) % order.length].i;
     const cfg = LAYOUTS[idx];
     const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
       | 'left'
@@ -275,7 +291,7 @@ export async function POST(req: Request) {
     let element: any;
 
     if (cfg.m === 'band') {
-      const right = cfg.z === 'br';
+      const right = cfg.z === 'br' || cfg.z === 'tr';
       const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(300, Math.round((logoW / logoH) * 112)) : 220;
       const bandCol = 1024 - 112 - bandLogoW - 28;
       const bandFont = Math.max(34, Math.min(60, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
@@ -304,7 +320,7 @@ export async function POST(req: Request) {
               position: 'absolute' as const,
               left: 0,
               right: 0,
-              bottom: 0,
+              ...(cfg.z === 'tl' || cfg.z === 'tr' ? { top: 0 } : { bottom: 0 }),
               display: 'flex',
               alignItems: 'center',
               gap: 28,
