@@ -102,6 +102,7 @@ export default function HomePage() {
     { color: string; white: string; ink: string }[]
   >([]);
   const [resultImage, setResultImage] = useState<string | null>(null);
+  const [timings, setTimings] = useState<{ k: string; v: number; d?: string }[]>([]);
   const layoutTick = useRef(0);
     const [resultImageError, setResultImageError] = useState(false);
     const [imageError, setImageError] = useState<string | null>(null);
@@ -788,12 +789,18 @@ export default function HomePage() {
 
         const handleGenerate = async () => {
         setView('loading');
+    // Cronometro de la pieza: se toma el tiempo de cada etapa, no solo el total.
+    const T0 = performance.now();
+    const marcas: { k: string; v: number; d?: string }[] = [];
+    const lap = (k: string, desde: number, d?: string) =>
+      marcas.push({ k, v: Math.round(performance.now() - desde), d });
     setResultImageError(false);
     setImageError(null);
     setPaywall(false);
 
     // 1) Generar copy EN PARALELO con la imagen. Antes iba en fila y costaba segundos.
     const fallback = ['siempre es buen momento para un snack express😎'];
+    const tCopy = performance.now();
     let variants: string[] = fallback;
     let headline = context.trim().slice(0, 40);
     const copyTask = (async () => {
@@ -819,6 +826,7 @@ export default function HomePage() {
 
     // 2) El brief: un modelo de vision mira las FOTOS DEL PRODUCTO y dice que es,
     // para quien es y en que lugar existe. Va en paralelo con el copy, no cuesta tiempo.
+    const tBrief = performance.now();
     let brief: { cat?: string; que_es?: string; publico?: string; lugar?: string; luz?: string; detalle?: string; evitar?: string } | null = null;
     const briefTask = (async () => {
       if (generateFromScratch) return;
@@ -850,6 +858,8 @@ export default function HomePage() {
         : 'tamaño estándar del producto, a escala real';
       const pieceVariant = layoutTick.current++;
       await briefTask;
+      lap('brief', tBrief, brief ? `categoría: ${brief.cat}` : 'sin brief');
+      const tImg = performance.now();
       const bgRes = await fetch('/api/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -865,7 +875,11 @@ export default function HomePage() {
         }),
       });
       const bgData = await bgRes.json();
+      lap('imagen de fondo', tImg, bgData.ms
+        ? `modelo ${Math.round((bgData.ms.provider || 0) / 100) / 10}s · base ${bgData.ms.db || 0}ms · ${bgData.meta?.candidatas || '?'} escenas candidatas`
+        : undefined);
       await copyTask;
+      lap('copy', tCopy, `en paralelo con la imagen`);
       if (!bgRes.ok || !bgData.image) {
         setResultImageError(true);
         setImageError(bgData.error || 'No pudimos generar tu imagen.');
@@ -880,6 +894,7 @@ export default function HomePage() {
         const logoIdx = logos.length ? pieceVariant % logos.length : 0;
         const accentHex = palette.length ? palette[pieceVariant % palette.length] : palette[0];
         const bgLum = await avgLum(bgData.image);
+        const tComp = performance.now();
         const compRes = await fetch('/api/compose-banner', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -900,6 +915,9 @@ export default function HomePage() {
           }),
         });
                 const compData = await compRes.json();
+        lap('composición', tComp, compData.ms
+          ? `subida ${compData.ms.upload || 0}ms · fuentes ${compData.ms.fonts || 0}ms · render ${compData.ms.render || 0}ms`
+          : undefined);
         if (compData.image) {
           finalImage = compData.image;
         } else {
@@ -916,6 +934,8 @@ export default function HomePage() {
 
                 setCopyVariants(variants);
     setCopy(variants[0]);
+    marcas.push({ k: 'TOTAL', v: Math.round(performance.now() - T0), d: 'del clic al banner listo' });
+    setTimings(marcas);
     setResultImage(finalImage);
     setView('result');
 
@@ -1811,6 +1831,30 @@ export default function HomePage() {
                   />
                 )}
               </div>
+
+              {timings.length > 0 && (
+                <details className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-[11px] text-neutral-600">
+                  <summary className="cursor-pointer select-none">
+                    Tiempos de esta pieza
+                    <span className="ml-2 font-mono text-neutral-400">
+                      {Math.round((timings.find((x) => x.k === 'TOTAL')?.v || 0) / 100) / 10}s
+                    </span>
+                  </summary>
+                  <div className="mt-2 space-y-1 font-mono">
+                    {timings.map((t) => (
+                      <div key={t.k} className="flex flex-wrap justify-between gap-x-3">
+                        <span>{t.k}</span>
+                        <span className="text-right">
+                          <span className={t.k === 'TOTAL' ? 'font-bold text-neutral-900' : ''}>
+                            {Math.round(t.v / 100) / 10}s
+                          </span>
+                          {t.d ? <span className="text-neutral-400"> · {t.d}</span> : null}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
 
                             {/* Acciones del banner */}
               <div className="mt-4 flex items-stretch gap-3">
