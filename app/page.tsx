@@ -4,6 +4,7 @@
 import { useState, useRef, useEffect, DragEvent, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUser, SignOutButton } from '@clerk/nextjs';
+import { energiaPorBanda } from '@/lib/evaluacion';
 
 type View = 'onboarding' | 'extracting' | 'dashboard' | 'loading' | 'result' | 'brandkit' | 'designs';
 type Step = 1 | 2 | 3;
@@ -744,6 +745,29 @@ export default function HomePage() {
       img.src = src;
     });
 
+  // Mide la energía por zona de la foto de fondo (dónde hay aire para el texto)
+  const medirZonas = (src: string): Promise<{ arriba: number; abajo: number; izquierda: number; derecha: number; centro: number } | null> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const lado = 256;
+          const c = document.createElement('canvas');
+          c.width = lado;
+          c.height = lado;
+          const x = c.getContext('2d');
+          if (!x) return resolve(null);
+          x.drawImage(img, 0, 0, lado, lado);
+          const d = x.getImageData(0, 0, lado, lado);
+          resolve(energiaPorBanda({ data: d.data, width: lado, height: lado }));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+
   // Pinta el logo de un color sin tocar su silueta
   const inkLogo = (src: string, color: string): Promise<string> =>
     new Promise((resolve) => {
@@ -897,6 +921,7 @@ export default function HomePage() {
         const logoIdx = logos.length ? pieceVariant % logos.length : 0;
         const accentHex = palette.length ? palette[pieceVariant % palette.length] : palette[0];
         const bgLum = await avgLum(bgData.image);
+        const zonas = await medirZonas(bgData.image);
         const tComp = performance.now();
         const compRes = await fetch('/api/compose-banner', {
           method: 'POST',
@@ -912,6 +937,7 @@ export default function HomePage() {
             logo_white: logoVariants[logoIdx]?.white || '',
             logo_ink: logoVariants[logoIdx]?.ink || '',
             logo_lum: bgLum,
+            zonas,
             variant: pieceVariant,
             plan,
             font_family: fontFamily,
