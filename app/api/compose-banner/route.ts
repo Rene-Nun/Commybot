@@ -683,6 +683,7 @@ export async function POST(req: Request) {
       image: `data:image/png;base64,${arrayBufferToBase64(buf)}`,
       ms,
       expediente: expedienteUrl,
+      bg_url: bgUrl,
     });
   } catch (e) {
     return NextResponse.json(
