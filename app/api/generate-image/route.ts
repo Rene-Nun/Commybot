@@ -50,7 +50,6 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const context: string = body.context || '';
-    const giro: string = body.giro || '';
     const palette: string[] = Array.isArray(body.palette) ? body.palette : [];
     const images: string[] = Array.isArray(body.images)
       ? body.images
@@ -63,6 +62,8 @@ export async function POST(req: Request) {
     }
 
     const colors = palette.slice(0, 4).join(', ');
+    // Medida real del producto: ancla la escala de todo lo demás en la escena.
+    const medida = String(body?.brief?.medida || '').trim();
     // Cada pieza = escena + paleta de fondo. La paleta rota para que ninguna tanda salga del mismo tono.
     const ART = [
     // Cada escena esta etiquetada con los tipos de producto donde tiene sentido.
@@ -112,7 +113,6 @@ export async function POST(req: Request) {
     const cand = best > 0 && top.length >= 3 ? top : pool;
     const art = cand[Math.floor(Math.random() * cand.length)];
     const hasImages = images.length > 0;
-    const businessName = body.name || '';
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
 
     // Lo que el brief del producto aporta a la escena: lugar, luz y publico.
@@ -127,12 +127,15 @@ export async function POST(req: Request) {
 
     // El prompt va como descripción seguida, sin viñetas ni encabezados:
     // el modelo dibuja literalmente cualquier línea que parezca un rótulo o una lista.
-    const designRules = `Fotografía publicitaria cuadrada 1:1 para el negocio ${businessName || 'del barrio'}, que se dedica a ${giro || 'comercio'}. Es una foto de catálogo hecha con cámara profesional y luz creíble, no un diseño gráfico ni un cartel.
+    // El nombre del negocio no entra al prompt: si aparece, el modelo lo escribe o lo
+    // convierte en letrero, caja o logotipo. La marca se agrega después, en el compositor.
+    const designRules = `Fotografía publicitaria cuadrada 1:1 del producto, para la tienda que lo vende. Es una foto de catálogo hecha con cámara profesional y luz creíble, no un diseño gráfico ni un cartel.
 La escena de esta pieza es ${art.e}, ${art.c}, con el fondo en tonos ${art.p}.
 ${briefLines}
 El ambiente corresponde a lo que se anuncia: si la promoción habla de una temporada, una fiesta o una oferta concreta, la escena, la ropa, el clima y la luz lo respetan.
 El producto se ve exactamente como es en la realidad, con su empaque y su etiqueta originales, sin cambios, sin versiones nuevas, sin productos extra y sin repetirlo en el cuadro. ${sizeHint}.
 El producto está apoyado en la superficie de esa escena, con sombra de contacto y reflejo coherente; su línea de horizonte coincide con la del plano y su tamaño corresponde a lo que mide de verdad en ese lugar, sin flotar, sin halo de recorte y sin deformarse.
+Escala medida en centímetros, no en impresión: ${medida || 'el producto mide lo que mide en la realidad'}. En el cuadro ocupa entre el 22% y el 42% del alto. Todo lo demás guarda esa misma proporción —una persona del fondo mide al menos el triple de alto que el producto, un entrepaño de anaquel mide 40 cm y una mesa 75 cm del piso—, así que el producto nunca se ve más grande que un objeto de su tamaño real.
 La composición deja aire limpio en una franja del cuadro, arriba o abajo, con unos 90 píxeles de margen y sin objetos ahí, porque el diseño se completa después. Nada toca los bordes.
 La paleta dominante es la del fondo descrito y usa ${colors || 'los colores vivos del negocio'} solo como acento de marca, nunca como baño general.
 Se ve moderna, sencilla y con un solo punto focal.` + '\n' +
