@@ -858,7 +858,8 @@ export default function HomePage() {
         : 'tamaño estándar del producto, a escala real';
       const pieceVariant = layoutTick.current++;
       await briefTask;
-      lap('brief', tBrief, brief ? `categoría: ${brief.cat}` : 'sin brief');
+      const bNow = brief as unknown as { cat?: string } | null;
+      lap('brief', tBrief, bNow?.cat ? `categoría: ${bNow.cat}` : 'sin brief');
       const tImg = performance.now();
       const bgRes = await fetch('/api/generate-image', {
         method: 'POST',
