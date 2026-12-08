@@ -171,9 +171,13 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 export async function POST(req: Request) {
+  // Cronometro: cada etapa se mide por separado para saber donde se va el tiempo.
+  const T0 = Date.now();
+  const ms: Record<string, number> = {};
   try {
     const { userId } = await auth();
     if (!userId) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    ms.auth = Date.now() - T0;
 
     const body = await req.json();
     const image: string = body.image || '';
@@ -203,8 +207,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: `Upload: ${uploadError.message}` }, { status: 500 });
     }
     const bgUrl = supabase.storage.from('banners').getPublicUrl(path).data.publicUrl;
+    ms.upload = Date.now() - T0;
 
     const font = await loadFonts(fontFamily);
+    ms.fonts = Date.now() - T0;
 
     const t = splitTitle(headline);
     const longest = Math.max(t[0].length, (t[1] || '').length, 1);
@@ -633,10 +639,15 @@ export async function POST(req: Request) {
     ];
     if (font.italic) fonts.push({ name: font.name, data: font.italic, weight: 800, style: 'italic' });
 
+    const tRender = Date.now();
     const response = new ImageResponse(element, { width: 1024, height: 1024, fonts });
+    const buf = await response.arrayBuffer();
+    ms.render = Date.now() - tRender;
+    ms.total = Date.now() - T0;
 
     return NextResponse.json({
-      image: `data:image/png;base64,${arrayBufferToBase64(await response.arrayBuffer())}`,
+      image: `data:image/png;base64,${arrayBufferToBase64(buf)}`,
+      ms,
     });
   } catch (e) {
     return NextResponse.json(
