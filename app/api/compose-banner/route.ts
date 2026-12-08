@@ -23,7 +23,7 @@ const LAYOUTS = [
   { m: 'band', z: 'br', s: 'band', lg: 'band', sf: 'paper' },
   { m: 'band', z: 'tl', s: 'band', lg: 'band', sf: 'paper' },
   { m: 'band', z: 'tr', s: 'band', lg: 'band', sf: 'paper' },
-];];
+];
 
 const ZONE: Record<string, Record<string, any>> = {
   bl: { left: 64, bottom: 64 },
@@ -188,13 +188,13 @@ export async function POST(req: Request) {
     const onAccent = bright > 150 ? INK : WHITE;
     const accentOnPhoto = bright < 90 ? WHITE : accent;
 
-        // Composición clásica calibrada: franja (banda) en superficie crema. Se elige
+    // Composición clásica calibrada: franja (banda) en superficie crema. Se elige
     // la posición al azar entre las cuatro esquinas ya aprobadas.
     const cfg = LAYOUTS[Math.floor(Math.random() * LAYOUTS.length)];
     // Expediente: todo lo que el compositor decidio queda registrado, no se tira.
     const expedienteId = crypto.randomUUID();
     const uso: Record<string, any> = { tipo: cfg.m, zona: cfg.z, borde: 'clasico', tratamiento: cfg.s, escala: 1, superficie: cfg.sf };
-const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
+    const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
       | 'left'
       | 'right'
       | 'center';
