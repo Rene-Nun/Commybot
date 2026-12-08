@@ -13,6 +13,9 @@ const MODEL = 'qwen-image-3.0-pro';
 
 
 export async function POST(req: Request) {
+  // Cronometro por etapa: fila de la base, cola del proveedor, respuesta.
+  const T0 = Date.now();
+  const ms: Record<string, number> = {};
   try {
     const { userId } = await auth();
     if (!userId) {
@@ -42,6 +45,8 @@ export async function POST(req: Request) {
         );
       }
     }
+
+    ms.db = Date.now() - T0;
 
     const body = await req.json();
     const context: string = body.context || '';
@@ -168,6 +173,7 @@ ${designRules}`
       requestBody.image = images.length === 1 ? images[0] : images.slice(0, 3);
     }
 
+    const tProvider = Date.now();
     const res = await fetch(DASHSCOPE_URL, {
       method: 'POST',
       headers: {
@@ -176,6 +182,7 @@ ${designRules}`
       },
       body: JSON.stringify(requestBody),
     });
+    ms.provider = Date.now() - tProvider;
 
     if (!res.ok) {
       const errText = await res.text();
@@ -192,7 +199,20 @@ ${designRules}`
       return NextResponse.json({ error: 'Qwen-Image no devolvió imagen' }, { status: 502 });
     }
 
-    return NextResponse.json({ image: `data:image/png;base64,${b64}` });
+    ms.total = Date.now() - T0;
+    return NextResponse.json({
+      image: `data:image/png;base64,${b64}`,
+      ms,
+      meta: {
+        model: MODEL,
+        escena: art.e.slice(0, 70),
+        categoria: cat,
+        candidatas: cand.length,
+        refs: hasImages ? Math.min(images.length, 3) : 0,
+        prompt_chars: prompt.length,
+        thinking: true,
+      },
+    });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
