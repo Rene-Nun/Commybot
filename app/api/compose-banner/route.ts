@@ -234,6 +234,9 @@ export async function POST(req: Request) {
     const order = pool.length > 0 ? pool : CATALOG.map((c, i) => ({ c, i }));
     const idx = order[Math.floor(Math.random() * order.length)].i;
     const cfg = CATALOG[idx];
+    // Expediente: todo lo que el compositor decidio queda registrado, no se tira.
+    const expedienteId = crypto.randomUUID();
+    const uso: Record<string, any> = { tipo: cfg.m, zona: cfg.z, borde: 'clasico', tratamiento: cfg.s, escala: 1 };
     const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
       | 'left'
       | 'right'
@@ -519,6 +522,7 @@ export async function POST(req: Request) {
       const styleG = pick(['bold', 'caps', 'mixed', 'italic']);
       const edge = sfPick === 'none' ? 'none' : pick(['bleed', 'inset', 'tag']);
       const scaleG = 0.84 + R() * 0.34;
+      Object.assign(uso, { superficie: sfPick, borde: edge, tratamiento: styleG, escala: Math.round(scaleG * 100) / 100 });
       const sideTop = cfg.z[0] === 't';
       const corner =
         cfg.z === 'tr'
@@ -643,11 +647,42 @@ export async function POST(req: Request) {
     const response = new ImageResponse(element, { width: 1024, height: 1024, fonts });
     const buf = await response.arrayBuffer();
     ms.render = Date.now() - tRender;
+
+    // Se guarda el expediente de la pieza: la foto de fondo, el diseno elegido, el texto
+    // y los colores. Es la evidencia para poder medir despues. Nunca tumba el banner.
+    let expedienteUrl: string | null = null;
+    try {
+      const registro = {
+        v: 1,
+        id: expedienteId,
+        creado: new Date().toISOString(),
+        user: userId,
+        bg_url: bgUrl,
+        headline,
+        lineas: t,
+        acento: accent,
+        texto_sobre_acento: onAccent,
+        uso,
+        geometria: ZONE[cfg.z] || null,
+        fuente: font.name,
+        logo: { alto: logoH, luz: logoLum },
+        ms,
+      };
+      const ePath = `${userId}/expedientes/${expedienteId}.json`;
+      const { error: eErr } = await supabase.storage
+        .from('banners')
+        .upload(ePath, JSON.stringify(registro), { contentType: 'application/json' });
+      if (!eErr) expedienteUrl = supabase.storage.from('banners').getPublicUrl(ePath).data.publicUrl;
+    } catch {
+      // si falla el registro, el banner sale igual
+    }
+    ms.expediente = Date.now() - T0;
     ms.total = Date.now() - T0;
 
     return NextResponse.json({
       image: `data:image/png;base64,${arrayBufferToBase64(buf)}`,
       ms,
+      expediente: expedienteUrl,
     });
   } catch (e) {
     return NextResponse.json(
