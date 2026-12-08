@@ -19,41 +19,11 @@ const ONYX = '#141414';
 
 // sf = superficie: accent (color de marca) · paper (crema) · ink (negro) · none (sobre foto)
 const LAYOUTS = [
-  { m: 'plain', z: 'bl', s: 'bold', lg: 'br', sf: 'none' },
-  { m: 'plain', z: 'br', s: 'caps', lg: 'bl', sf: 'none' },
-  { m: 'plain', z: 'tl', s: 'mixed', lg: 'br', sf: 'none' },
   { m: 'band', z: 'bl', s: 'band', lg: 'band', sf: 'paper' },
-  { m: 'band', z: 'br', s: 'band', lg: 'band', sf: 'ink' },
-  { m: 'panel', z: 'bl', s: 'panel', lg: 'panel', sf: 'accent' },
-  { m: 'panel', z: 'br', s: 'panel', lg: 'panel', sf: 'ink' },
-  { m: 'box', z: 'br', s: 'box', lg: 'bl', sf: 'accent' },
-  { m: 'box', z: 'tl', s: 'box', lg: 'br', sf: 'paper' },
-  { m: 'wash', z: 'bl', s: 'caps', lg: 'tr', sf: 'accent' },
-  { m: 'plain', z: 'br', s: 'italic', lg: 'bl', sf: 'none' },
-  { m: 'panel', z: 'br', s: 'panel', lg: 'panel', sf: 'paper' },
+  { m: 'band', z: 'br', s: 'band', lg: 'band', sf: 'paper' },
   { m: 'band', z: 'tl', s: 'band', lg: 'band', sf: 'paper' },
-  { m: 'band', z: 'tr', s: 'band', lg: 'band', sf: 'ink' },
-];
-
-// Motor combinatorio: cada variante cae en una combinacion distinta de superficie,
-// posicion, trato tipografico y tamano. No es una lista de plantillas, es una mezcla.
-function rng(seed: number) {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const GEN_Z = ['bl', 'tr', 'tl', 'br'];
-const CATALOG: any[] = Array.from({ length: 72 }, (_, i) => {
-  // 3 de cada 4 piezas salen del motor; la cuarta usa un formato de la tabla clasica
-  if (i % 4 === 3) return LAYOUTS[Math.floor(i / 4) % LAYOUTS.length];
-  return { m: 'gen', z: GEN_Z[i % 4], s: 'bold', lg: 'bl', sf: 'none', gi: i };
-});
+  { m: 'band', z: 'tr', s: 'band', lg: 'band', sf: 'paper' },
+];];
 
 const ZONE: Record<string, Record<string, any>> = {
   bl: { left: 64, bottom: 64 },
@@ -218,26 +188,13 @@ export async function POST(req: Request) {
     const onAccent = bright > 150 ? INK : WHITE;
     const accentOnPhoto = bright < 90 ? WHITE : accent;
 
-    // El plan de visión dice dónde quedó libre el fondo: solo se usan layouts que quepan ahí
-    const rawPlan = body.plan && typeof body.plan === 'object' ? body.plan : null;
-    const libre =
-      rawPlan && typeof rawPlan.franja_libre === 'string' ? rawPlan.franja_libre.toLowerCase() : '';
-    const cabe = (z: string) => {
-      if (!libre || libre === 'ninguna') return true;
-      if (libre === 'arriba') return z[0] === 't';
-      if (libre === 'abajo') return z[0] === 'b';
-      if (libre === 'izquierda') return z[1] === 'l';
-      if (libre === 'derecha') return z[1] === 'r';
-      return true;
-    };
-    const pool = CATALOG.map((c, i) => ({ c, i })).filter((x) => cabe(x.c.z));
-    const order = pool.length > 0 ? pool : CATALOG.map((c, i) => ({ c, i }));
-    const idx = order[Math.floor(Math.random() * order.length)].i;
-    const cfg = CATALOG[idx];
+        // Composición clásica calibrada: franja (banda) en superficie crema. Se elige
+    // la posición al azar entre las cuatro esquinas ya aprobadas.
+    const cfg = LAYOUTS[Math.floor(Math.random() * LAYOUTS.length)];
     // Expediente: todo lo que el compositor decidio queda registrado, no se tira.
     const expedienteId = crypto.randomUUID();
-    const uso: Record<string, any> = { tipo: cfg.m, zona: cfg.z, borde: 'clasico', tratamiento: cfg.s, escala: 1 };
-    const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
+    const uso: Record<string, any> = { tipo: cfg.m, zona: cfg.z, borde: 'clasico', tratamiento: cfg.s, escala: 1, superficie: cfg.sf };
+const align = (cfg.z === 'br' ? 'right' : cfg.z === 'center' ? 'center' : 'left') as
       | 'left'
       | 'right'
       | 'center';
@@ -510,85 +467,6 @@ export async function POST(req: Request) {
           },
           ...textNodes('caps', sizeFor(860), WHITE, accentOnPhoto)
         )
-      );
-    } else if (cfg.m === 'gen') {
-      // Combinacion derivada de la variante: superficie, borde, trato y escala
-      const R = rng(7919 * (cfg.gi + 1) + (Math.abs(Number(body.variant) || 0) + 1) * 131);
-      const pick = (arr: string[]) => arr[Math.floor(R() * arr.length)];
-      const sfPick = pick(['paper', 'ink', 'accent', 'paper', 'accent', 'ink', 'none']);
-      const surface =
-        sfPick === 'accent' ? accent : sfPick === 'paper' ? PAPER : sfPick === 'ink' ? ONYX : '';
-      const onSurf = sfPick === 'accent' ? onAccent : sfPick === 'paper' ? INK : WHITE;
-      const styleG = pick(['bold', 'caps', 'mixed', 'italic']);
-      const edge = sfPick === 'none' ? 'none' : pick(['bleed', 'inset', 'tag']);
-      const scaleG = 0.84 + R() * 0.34;
-      Object.assign(uso, { superficie: sfPick, borde: edge, tratamiento: styleG, escala: Math.round(scaleG * 100) / 100 });
-      const sideTop = cfg.z[0] === 't';
-      const corner =
-        cfg.z === 'tr'
-          ? { right: 64, top: 72 }
-          : cfg.z === 'tl'
-          ? { left: 64, top: 72 }
-          : cfg.z === 'br'
-          ? { right: 64, bottom: 64 }
-          : { left: 64, bottom: 64 };
-      const widthG = edge === 'inset' ? 600 : 860;
-      const sizeG = Math.round(sizeFor(widthG) * scaleG);
-
-      const box: any = {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        alignItems,
-      };
-      if (edge === 'bleed') {
-        box.position = 'absolute';
-        box.left = 0;
-        box.right = 0;
-        box.padding = '30px 56px';
-        box.backgroundColor = surface;
-        if (sideTop) box.top = 0;
-        else box.bottom = 0;
-      } else if (edge === 'inset') {
-        box.position = 'absolute';
-        box.maxWidth = 640;
-        box.padding = '30px 34px';
-        box.backgroundColor = surface;
-        Object.assign(box, corner);
-      } else if (edge === 'tag') {
-        box.position = 'absolute';
-        box.maxWidth = 720;
-        box.paddingLeft = 26;
-        box.borderLeft = '14px solid ' + accent;
-        Object.assign(box, corner);
-      } else {
-        box.position = 'absolute';
-        box.maxWidth = 860;
-        Object.assign(box, ZONE[cfg.z] || ZONE.bl);
-      }
-
-      const needsScrim = edge !== 'inset' && edge !== 'bleed';
-      const t1 = edge === 'tag' ? WHITE : onSurf;
-      const t2 = edge === 'tag' ? accentOnPhoto : onSurf;
-
-      element = h(
-        'div',
-        { style: root },
-        needsScrim
-          ? h('div', {
-              style: {
-                position: 'absolute' as const,
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                display: 'flex',
-                backgroundImage: sideTop ? SCRIM_TOP : SCRIM_BOTTOM,
-              },
-            })
-          : null,
-        logoCorner(pick(['bl', 'br', 'tl', 'tr'])),
-        h('div', { style: box }, ...textNodes(styleG, sizeG, t1, t2))
       );
     } else {
       const top = cfg.z === 'tl';
