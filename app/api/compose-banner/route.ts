@@ -20,9 +20,9 @@ const ONYX = '#141414';
 // sf = superficie: accent (color de marca) · paper (crema) · ink (negro) · none (sobre foto)
 const LAYOUTS = [
   { m: 'band', z: 'bl', s: 'band', lg: 'band', sf: 'paper' },
-  { m: 'band', z: 'br', s: 'band', lg: 'band', sf: 'paper' },
+  { m: 'band', z: 'br', s: 'band', lg: 'band', sf: 'ink' },
   { m: 'band', z: 'tl', s: 'band', lg: 'band', sf: 'paper' },
-  { m: 'band', z: 'tr', s: 'band', lg: 'band', sf: 'paper' },
+  { m: 'band', z: 'tr', s: 'band', lg: 'band', sf: 'ink' },
 ];
 
 const ZONE: Record<string, Record<string, any>> = {
