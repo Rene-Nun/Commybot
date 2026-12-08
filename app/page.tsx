@@ -847,6 +847,8 @@ export default function HomePage() {
 
             // 2) Generar el fondo (sin texto) y componer el texto encima
     let finalImage: string | null = null;
+    let expedienteUrl: string | null = null;
+    let bgUrlFinal: string | null = null;
     try {
       const imagesToSend = generateFromScratch
         ? []
@@ -921,6 +923,8 @@ export default function HomePage() {
           : undefined);
         if (compData.image) {
           finalImage = compData.image;
+          expedienteUrl = typeof compData.expediente === 'string' ? compData.expediente : null;
+          bgUrlFinal = typeof compData.bg_url === 'string' ? compData.bg_url : null;
         } else {
           setResultImageError(true);
           setImageError(compData.error || 'Error en la composición');
@@ -945,7 +949,12 @@ export default function HomePage() {
       fetch('/api/designs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: finalImage, copy: variants }),
+        body: JSON.stringify({
+          image: finalImage,
+          copy: variants,
+          expediente_url: expedienteUrl,
+          bg_url: bgUrlFinal,
+        }),
       }).catch(() => {
         // si falla el guardado, no bloqueamos nada
       });
