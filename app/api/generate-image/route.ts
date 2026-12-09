@@ -112,11 +112,17 @@ export async function POST(req: Request) {
     const top = scored.filter((x) => x.s >= best && x.s > 0).map((x) => x.a);
     const cand = best > 0 && top.length >= 3 ? top : pool;
     const art = cand[Math.floor(Math.random() * cand.length)];
+    const escenaFinal = escena || art.e + ', ' + art.c + ', con el fondo en tonos ' + art.p;
     const hasImages = images.length > 0;
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
 
+    // La escena la escribe el director con visión (/api/concepto). Si no llega,
+    // se conserva el sorteo viejo como respaldo para no romper el flujo.
+    const escena = String(body.escena || '').trim().slice(0, 600);
+    const composicion = String(body.composicion || '').trim().slice(0, 300);
+
     // Lo que el brief del producto aporta a la escena: lugar, luz y publico.
-    const briefLines = brief
+    const briefLines = brief && !escena
       ? [
           brief.lugar ? `Ese lugar existe de verdad y se reconoce: ${brief.lugar}.` : '',
           brief.luz ? `La luz es ${brief.luz}.` : '',
@@ -129,38 +135,14 @@ export async function POST(req: Request) {
     // el modelo dibuja literalmente cualquier línea que parezca un rótulo o una lista.
     // El nombre del negocio no entra al prompt: si aparece, el modelo lo escribe o lo
     // convierte en letrero, caja o logotipo. La marca se agrega después, en el compositor.
-    const designRules = `Fotografía publicitaria cuadrada 1:1 del producto, para la tienda que lo vende. Es una foto de catálogo hecha con cámara profesional y luz creíble, no un diseño gráfico ni un cartel.
-La escena de esta pieza es ${art.e}, ${art.c}, con el fondo en tonos ${art.p}.
-${briefLines}
-El ambiente corresponde a lo que se anuncia: si la promoción habla de una temporada, una fiesta o una oferta concreta, la escena, la ropa, el clima y la luz lo respetan.
-El producto se ve exactamente como es en la realidad, con su empaque y su etiqueta originales, sin cambios, sin versiones nuevas, sin productos extra y sin repetirlo en el cuadro. ${sizeHint}.
-No hay una sola forma de composición: elige la que le quede mejor a lo que se anuncia. O una persona lo sostiene con las manos y lo muestra hacia la cámara en plano medio, con el producto cerca del pecho. O una persona lo trae puesto o en uso, y el producto se ve completo y legible dentro de esa acción. O el producto descansa sobre una superficie real de la escena, con sombra de contacto y reflejo coherente.
-En cualquiera de las tres, el producto conserva su empaque y su etiqueta tal como son, su tamaño corresponde a su medida real y a la distancia a la que está, y nada flota, se deforma ni tiene halo de recorte.
-Escala medida en centímetros, no en impresión: ${medida || 'el producto mide lo que mide en la realidad'}. En el cuadro ocupa entre el 22% y el 55% del alto según la distancia a la cámara. Todo lo demás guarda esa proporción —una persona adulta mide entre 1.60 y 1.80 m, un entrepaño de anaquel 40 cm, una mesa 75 cm del piso—, así que el producto nunca se ve más grande ni más chico que su tamaño real.
-La foto deja una zona de aire natural donde después entra el texto: cielo, pared lisa o fondo desenfocado. Es aire dentro de la foto, no una banda vacía ni un recorte geométrico. Nada toca los bordes.
-La paleta dominante es la del fondo descrito y usa ${colors || 'los colores vivos del negocio'} solo como acento de marca, nunca como baño general.
-Se ve moderna, sencilla y con un solo punto focal.` + '\n' +
-      `Es una sola fotografía, sin collage ni capas gráficas.`;
+    const designRules = `Fotografía publicitaria cuadrada 1:1, cámara profesional y luz creíble.\nLa escena: ${escenaFinal}.\n${composicion ? 'Composición: ' + composicion + '.\\n' : ''}El producto se ve exactamente como es, con su empaque y etiqueta originales, una sola vez en el cuadro y a su tamaño real${medida ? ' (' + medida + ')' : ''}.\nQueda una zona limpia de la foto donde después entra el texto.\nSin texto, sin letras, sin logotipos ni marcas de agua.\nLa paleta dominante es la del lugar; ${colors || 'los colores del negocio'} solo como acento.`;
 
     const prompt = hasImages
       ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, PRESERVANDO su empaque y etiquetas tal como son. No añadas texto nuevo.
 ${designRules}`
       : designRules;
 
-    const negList = [
-      'texto añadido', 'letras sueltas', 'palabras inventadas', 'tipografía decorativa',
-      'cartel', 'póster', 'letrero', 'rótulo', 'títulos', 'números', 'precios', 'porcentajes',
-      'logotipos inventados', 'marca de agua', 'iconos', 'flechas', 'marcos', 'recuadros',
-      'collage', 'infografía', 'varias fotos', 'producto repetido', 'empaque extra',
-      'borroso', 'baja calidad', 'deformado', 'desordenado',
-      'fondo completamente negro', 'escena nocturna oscura', 'producto pegado', 'producto flotando', 'halo de recorte', 'borde recortado visible',
-    ];
-    if (!/persona/.test(art.c)) negList.push('manos', 'dedos', 'personas');
-    if (brief?.evitar) {
-      String(brief.evitar).split(',').map((w) => w.trim()).filter((w) => w.length > 2).slice(0, 4)
-        .forEach((w) => negList.push(w));
-    }
-    const neg = negList.join(', ');
+    const neg = 'texto, logos inventados, producto repetido';
 
     const requestBody: Record<string, unknown> = {
       model: MODEL,
@@ -209,7 +191,7 @@ ${designRules}`
       ms,
       meta: {
         model: MODEL,
-        escena: art.e.slice(0, 70),
+        escena: escenaFinal.slice(0, 70),
         categoria: cat,
         candidatas: cand.length,
         refs: hasImages ? Math.min(images.length, 3) : 0,
