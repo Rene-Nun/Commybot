@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 
 const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY!;
 const DASHSCOPE_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/chat/completions';
@@ -6,6 +7,10 @@ const MODEL = 'qwen3-vl-plus';
 
 export async function POST(req: Request) {
   try {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
         const body = await req.json();
     const logos: string[] = Array.isArray(body.logos)
       ? body.logos
