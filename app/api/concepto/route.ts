@@ -29,7 +29,7 @@ export async function POST(req: Request) {
       anteriores: Array.isArray(body.anteriores) ? (body.anteriores as unknown[]).filter((x): x is string => typeof x === 'string') : [],
     });
 
-    return NextResponse.json({ conceptos: lista });
+    return NextResponse.json({ conceptos: lista, elegido: lista[0] });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Error inesperado' }, { status: 500 });
   }
