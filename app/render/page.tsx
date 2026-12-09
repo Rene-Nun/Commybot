@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { EJEMPLO } from '@/lib/diseno';
+import type { Huella } from '@/lib/variedad';
 
-type Huella = { tratamiento: string; posicion: string; alineacion: string; color: string; escala: string };
 type Zona = { nombre: string; detalle: number; luz: number; x: number; y: number; w: number; h: number };
 
 async function leerFoto(file: File): Promise<string> {
