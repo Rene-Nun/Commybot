@@ -24,10 +24,10 @@ export async function POST(req: Request) {
       logo_alto: body.logo_alto,
       acento: body.acento,
       familia_fuente: body.familia_fuente,
+      luz_zona: typeof body.luz_zona === 'number' ? body.luz_zona : undefined,
     });
 
-    const b64 = buf.toString('base64');
-    return NextResponse.json({ image: `data:image/png;base64,${b64}` });
+    return NextResponse.json({ image: 'data:image/png;base64,' + buf.toString('base64') });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
