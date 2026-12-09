@@ -93,10 +93,9 @@ export default function RenderPage() {
       setHistorial((h) => [
         ...h,
         {
-          tratamiento: String(e.tratamiento),
-          posicion: String(e.posicion),
+          estructura: String(e.estructura),
+          base: String(e.color_base),
           alineacion: String(e.alineacion),
-          color: String(e.color),
           escala: String(e.escala),
         },
       ]);
