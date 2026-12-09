@@ -5,6 +5,7 @@ import type { Especificacion } from '@/lib/diseno';
 import { medirFoto } from '@/lib/foto';
 import type { Medidas } from '@/lib/foto';
 import { variar, huella } from '@/lib/variedad';
+import { elegirTitular } from '@/lib/juez';
 import type { Huella } from '@/lib/variedad';
 
 export const runtime = 'nodejs';
@@ -126,18 +127,11 @@ export async function POST(req: Request) {
     let titular = candidatos[0];
     let porque = '';
     try {
-      const j = await fetch(new URL(req.url).origin + '/api/juez', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ promocion, giro, candidatos }),
-      });
-      if (j.ok) {
-        const jd = await j.json();
-        titular = String(jd.titular || candidatos[0]);
-        porque = String(jd.porque || '');
-      }
+      const v = await elegirTitular(key, promocion, giro, candidatos);
+      if (v.titular) titular = v.titular;
+      porque = v.porque;
     } catch {
-      // sin juez se usa el primer candidato
+      // si el juez falla, se usa el primer candidato
     }
 
     // 3) composición
