@@ -4,7 +4,9 @@ import { TAMANO_BASE } from './diseno';
 
 const ANCHO = 1024;
 const ALTO = 1024;
-const PAD = 72;
+const PAD = 64;
+
+export type ZonaCaja = { x: number; y: number; w: number; h: number };
 
 function dataUrlABuffer(dataUrl: string): Buffer {
   const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
@@ -69,9 +71,9 @@ function crearPalabras(ctx: any, segs: Segmento[], base: number, color: (c?: str
   return out;
 }
 
-function anchoLinea(p: Palabra[]): number {
+function anchoDe(p: Palabra[]): number {
   let w = 0;
-  p.forEach((pal, i) => { w += pal.ancho + (i > 0 ? pal.size * 0.26 : 0); });
+  p.forEach((pal, i) => { w += pal.ancho + (i > 0 ? pal.size * 0.24 : 0); });
   return w;
 }
 
@@ -80,7 +82,7 @@ function partirLineas(palabras: Palabra[], anchoMax: number): Linea[] {
   let actual: Palabra[] = [];
   let w = 0;
   for (const p of palabras) {
-    const sep = actual.length ? p.size * 0.26 : 0;
+    const sep = actual.length ? p.size * 0.24 : 0;
     if (actual.length && w + sep + p.ancho > anchoMax) {
       lineas.push({ palabras: actual, ancho: w });
       actual = [p];
@@ -91,16 +93,14 @@ function partirLineas(palabras: Palabra[], anchoMax: number): Linea[] {
     }
   }
   if (actual.length) lineas.push({ palabras: actual, ancho: w });
-
-  // viuda: una sola palabra sola en la última línea se baja acompañada
   if (lineas.length > 1) {
     const ultima = lineas[lineas.length - 1];
     const previa = lineas[lineas.length - 2];
     if (ultima.palabras.length === 1 && previa.palabras.length > 1) {
       const movida = previa.palabras.pop() as Palabra;
-      previa.ancho = anchoLinea(previa.palabras);
+      previa.ancho = anchoDe(previa.palabras);
       ultima.palabras.unshift(movida);
-      ultima.ancho = anchoLinea(ultima.palabras);
+      ultima.ancho = anchoDe(ultima.palabras);
     }
   }
   return lineas;
@@ -115,10 +115,11 @@ export async function renderBanner(input: {
   acento?: string;
   familia_fuente?: string;
   luz_zona?: number;
+  zona?: ZonaCaja | null;
 }): Promise<Buffer> {
   const spec = input.especificacion;
   const acento = input.acento || '#DC2626';
-  const claro = typeof input.luz_zona === 'number' && input.luz_zona > 0.55;
+  const claro = typeof input.luz_zona === 'number' ? input.luz_zona > 0.55 : false;
   const neutro = claro ? '#111111' : '#ffffff';
 
   const color = (c?: string): string => {
@@ -140,71 +141,70 @@ export async function renderBanner(input: {
 
   const familia = await cargarFuente(input.familia_fuente || 'inter');
   const base = TAMANO_BASE[spec.escala] || 72;
-  const anchoMax = Math.min(spec.ancho_max || 880, ANCHO - PAD * 2);
   const inter = spec.interlineado && spec.interlineado >= 1 ? spec.interlineado : 1.12;
   const espGlobal = spec.espaciado_letras || 0;
-  const arriba = String(spec.posicion || '').startsWith('superior');
-  const altoMax = ALTO * (spec.escala === 'dominante' ? 0.54 : spec.escala === 'discreto' ? 0.3 : 0.42);
   const alineacion = spec.alineacion || 'izq';
+
+  // región donde puede vivir el texto: la zona limpia medida, o el lienzo con margen
+  const z = input.zona;
+  const rx = z ? z.x * ANCHO : PAD;
+  const ry = z ? z.y * ALTO : PAD;
+  const rw = z ? z.w * ANCHO : ANCHO - PAD * 2;
+  const rh = z ? z.h * ALTO : ALTO - PAD * 2;
+  const interno = Math.min(48, Math.min(rw, rh) * 0.08);
+  const availW = Math.max(200, rw - interno * 2);
+  const availH = Math.max(120, rh - interno * 2);
 
   let lineas: Linea[] = [];
   let principal = 0;
   let leading = 0;
-  let altoTotal = 0;
   let factor = 1;
 
-  for (let intento = 0; intento < 24; intento++) {
+  for (let intento = 0; intento < 28; intento++) {
     const palabras = crearPalabras(ctx, spec.titular, base, color, familia, espGlobal, factor);
-    lineas = partirLineas(palabras, anchoMax);
+    lineas = partirLineas(palabras, Math.min(availW, spec.ancho_max || availW));
     principal = Math.max(1, ...palabras.map((p) => p.size));
     leading = principal * inter;
-    altoTotal = lineas.length * leading;
-    const anchoReal = Math.max(1, ...lineas.map((l) => l.ancho));
-    if (altoTotal <= altoMax && anchoReal <= anchoMax) break;
-    factor *= 0.92;
-  }
-
-  const yTop = arriba ? PAD + principal * 0.86 : ALTO - PAD - (lineas.length - 1) * leading;
-
-  ctx.save();
-  const rot = Number(spec.rotacion) || 0;
-  if (rot) {
-    const cy = yTop + ((lineas.length - 1) * leading) / 2;
-    ctx.translate(ANCHO / 2, cy);
-    ctx.rotate((rot * Math.PI) / 180);
-    ctx.translate(-ANCHO / 2, -cy);
+    const alto = (lineas.length - 1) * leading + principal;
+    const ancho = Math.max(1, ...lineas.map((l) => l.ancho));
+    if (alto <= availH && ancho <= availW) break;
+    factor *= 0.9;
   }
 
   const anchoBloque = Math.max(1, ...lineas.map((l) => l.ancho));
   const altoBloque = (lineas.length - 1) * leading + principal;
+  const xBloque = rx + interno + (alineacion === 'centro' ? (availW - anchoBloque) / 2 : alineacion === 'der' ? availW - anchoBloque : 0);
+  const yPrimera = ry + interno + Math.max(0, (availH - altoBloque) / 2) + principal * 0.84;
 
-  // fondos a nivel de bloque (no por línea)
-  if (spec.tratamiento === 'caja' || spec.tratamiento === 'highlight') {
-    const padX = principal * 0.34;
-    const padY = principal * 0.26;
-    let x0 = PAD;
-    if (alineacion === 'der') x0 = ANCHO - PAD - anchoBloque;
-    else if (alineacion === 'centro') x0 = (ANCHO - anchoBloque) / 2;
-    ctx.fillStyle = spec.tratamiento === 'caja' ? acento : 'rgba(0,0,0,0.55)';
-    ctx.fillRect(x0 - padX, yTop - principal * 0.86 - padY, anchoBloque + padX * 2, altoBloque + padY * 2);
+  ctx.save();
+  const rot = Number(spec.rotacion) || 0;
+  if (rot) {
+    const cy = yPrimera + ((lineas.length - 1) * leading) / 2;
+    ctx.translate(rx + rw / 2, cy);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.translate(-(rx + rw / 2), -cy);
   }
 
-  let xBase = PAD;
+  if (spec.tratamiento === 'caja' || spec.tratamiento === 'highlight') {
+    const padX = principal * 0.36;
+    const padY = principal * 0.28;
+    ctx.fillStyle = spec.tratamiento === 'caja' ? acento : 'rgba(0,0,0,0.5)';
+    ctx.fillRect(xBloque - padX, yPrimera - principal * 0.86 - padY, anchoBloque + padX * 2, altoBloque + padY * 2);
+  }
+
+  let xBase = xBloque;
   if (spec.tratamiento === 'barra') {
-    let x0 = PAD;
-    if (alineacion === 'der') x0 = ANCHO - PAD - anchoBloque;
-    else if (alineacion === 'centro') x0 = (ANCHO - anchoBloque) / 2;
     const anchoBarra = Math.max(8, principal * 0.07);
     ctx.fillStyle = acento;
-    ctx.fillRect(x0 - principal * 0.34, yTop - principal * 0.86, anchoBarra, altoBloque);
-    xBase = PAD + anchoBarra;
+    ctx.fillRect(xBloque - principal * 0.34, yPrimera - principal * 0.86, anchoBarra, altoBloque);
+    xBase = xBloque + anchoBarra;
   }
 
-  let y = yTop;
+  let y = yPrimera;
   for (const linea of lineas) {
     let x = xBase;
-    if (alineacion === 'der') x = ANCHO - PAD - linea.ancho;
-    else if (alineacion === 'centro') x = (ANCHO - linea.ancho) / 2;
+    if (alineacion === 'der') x = xBloque + anchoBloque - linea.ancho;
+    else if (alineacion === 'centro') x = xBloque + (anchoBloque - linea.ancho) / 2;
 
     let cursor = x;
     for (const p of linea.palabras) {
@@ -218,7 +218,7 @@ export async function renderBanner(input: {
         dibujar(ctx, p.txt, cursor, y, p.espaciado, 'stroke');
       } else if (spec.tratamiento === 'sombra') {
         ctx.fillStyle = p.color;
-        ctx.shadowColor = 'rgba(0,0,0,0.7)';
+        ctx.shadowColor = 'rgba(0,0,0,0.72)';
         ctx.shadowBlur = p.size * 0.18;
         ctx.shadowOffsetY = p.size * 0.05;
         dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
@@ -237,7 +237,7 @@ export async function renderBanner(input: {
         dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
       }
 
-      cursor += p.ancho + p.size * 0.26;
+      cursor += p.ancho + p.size * 0.24;
     }
     y += leading;
   }
@@ -247,10 +247,11 @@ export async function renderBanner(input: {
   if (input.logo) {
     const limg = await loadImage(dataUrlABuffer(input.logo));
     const ratio = input.logo_alto && input.logo_ancho ? input.logo_ancho / input.logo_alto : 3;
-    const lh = 96;
-    const lw = Math.min(lh * ratio, 300);
+    const lh = 88;
+    const lw = Math.min(lh * ratio, 280);
+    const abajo = yPrimera > ALTO / 2;
     const lx = ANCHO - PAD - lw;
-    const ly = arriba ? ALTO - PAD - lh : PAD;
+    const ly = abajo ? PAD : ALTO - PAD - lh;
     ctx.drawImage(limg, lx, ly, lw, lh);
   }
 
