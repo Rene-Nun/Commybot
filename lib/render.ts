@@ -221,7 +221,7 @@ export async function renderBanner(input: {
   if (input.logo) {
     try {
       logo = await loadImage(dataUrlABuffer(input.logo));
-      if (logo && logo.width && logo.alto !== 0) logoRatio = logo.width / logo.height;
+      if (logo && logo.width && logo.height) logoRatio = logo.width / logo.height;
     } catch {
       logo = null;
     }
