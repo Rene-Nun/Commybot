@@ -12,6 +12,17 @@ export async function GET() {
   if (!userId) {
     return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
   }
+
+  const admin = process.env.ADMIN_USER_ID;
+  if (!admin) {
+    return NextResponse.json(
+      { error: 'Falta ADMIN_USER_ID en las variables de entorno de Vercel' },
+      { status: 500 }
+    );
+  }
+  if (userId !== admin) {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+  }
   const { count: users } = await supabase
     .from('brand_kits')
     .select('id', { count: 'exact', head: true });
