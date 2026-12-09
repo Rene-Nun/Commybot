@@ -13,126 +13,23 @@ export const maxDuration = 60;
 const URL_DEEPSEEK = 'https://api.deepseek.com/chat/completions';
 const MODELO = 'deepseek-chat';
 
-const SISTEMA = [
-  'Eres redactor publicitario y director de arte de redes sociales en México.',
-  'Trabajas para microempresarios que no saben de marketing: te dan un dato crudo y tú lo conviertes en un anuncio que la gente entiende y comparte.',
-  'Escribes como se habla en México, para redes: corto, concreto, con gracia si cabe, sin sonar a volante de oferta.',
-].join(' ');
+const SISTEMA_REDACTOR =
+  'Eres redactor publicitario para redes sociales en México. Conviertes el dato crudo de un microempresario en un titular que una marca real publicaría. Escribes con tus palabras, no con las del cliente.';
 
-const REGLAS_COPY = [
-  'Cómo escribir:',
-  '- Primero entiende la OFERTA: qué se vende, cuánto cuesta o qué descuento, hasta cuándo, para quién.',
-  '- Escribe de nuevo con tus palabras. El texto del dueño es solo el dato, nunca la redacción: no copies sus palabras ni su forma de hablar.',
-  '- Español de México, tuteo, lenguaje de redes. Nada de anglicismos, ni “OFF”, ni “lote”, ni palabras de oficina.',
-  '- Línea principal: máximo 6 palabras. Debe tener un gancho y dejar la palabra más fuerte al final.',
-  '- Línea de apoyo (opcional): máximo 5 palabras, con el dato que falta (precio, fecha, condición).',
-  '- Elige UNA palabra de la línea principal para acentuar en color.',
-].join('\n');
+const SISTEMA_DISENO =
+  'Eres director de arte de publicidad para redes en México. Decides cómo se ve el titular sobre una fotografía: jerarquía, contraste, aire y un solo punto focal.';
 
-function zonasTexto(m: Medidas | null): string {
-  if (!m) return 'Sin foto medida: elige zona "abajo".';
-  const top = m.zonas.slice(0, 5);
-  return (
-    'Zonas libres de la foto, de más limpia a menos (detalle 0 = vacío, 1 = lleno de cosas; luz 0 = oscuro, 1 = claro):\n' +
-    top.map((z) => '- ' + z.nombre + ': detalle ' + z.detalle + ', luz ' + z.luz).join('\n') +
-    '\nElige una de estas zonas. El texto NO debe quedar sobre una cara o sobre el producto.'
-  );
-}
-
-function instruccion(d: Record<string, string>, m: Medidas | null, extra: string): string {
-  return [
-    'Dato crudo del dueño: "' + d.promocion + '"',
-    'Giro: ' + d.giro,
-    d.producto ? 'Producto: ' + d.producto : '',
-    d.tono ? 'Tono de marca: ' + d.tono : '',
-    '',
-    REGLAS_COPY,
-    '',
-    zonasTexto(m),
-    '',
-    'Devuelve SOLO este JSON:',
-    '{"oferta":"qué se ofrece en una frase","titular":"línea principal","apoyo":"línea de apoyo o vacío","enfasis":"una palabra del titular","zona":"nombre de la zona elegida","especificacion":{...},"idea":"una frase sobre la decisión de diseño"}',
-    '',
-    'especificacion acepta solo estas claves y valores:',
-    'tratamiento: solido | outline | sombra | caja | barra | degradado | highlight',
-    'capa: sobre_foto | detras_sujeto | en_banda',
-    'jerarquia: uniforme | contraste_peso | contraste_tamano | contraste_color',
-    'escala: dominante | equilibrado | discreto',
-    'posicion: superior_izq | superior_der | inferior_izq | inferior_der | centro',
-    'color: acento_marca | neutro | de_la_foto | duotono',
-    'alineacion: izq | der | centro',
-    'interlineado: 1 a 1.6',
-    'espaciado_letras: -8 a 24',
-    'rotacion: -12 a 12',
-    'ancho_max: 320 a 960',
-    'logo: lockup | esquina | integrado | marca_de_agua',
-    extra,
-  ]
-    .filter(Boolean)
-    .join('\n');
-}
-
-function sinAcentos(t: string): string {
-  return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-}
-
-function palabras(t: string): Set<string> {
-  return new Set(sinAcentos(t).split(/[^a-z0-9$%]+/).filter((w) => w.length > 3));
-}
-
-// ¿El titular recicló las palabras del dueño? Se mide, no se prohíbe.
-function reciclado(titular: string, original: string): boolean {
-  const a = palabras(titular);
-  const b = palabras(original);
-  if (!a.size || !b.size) return false;
-  let inter = 0;
-  for (const w of a) if (b.has(w)) inter += 1;
-  return inter / a.size > 0.7;
-}
-
-// Construye los segmentos: línea principal + acento + apoyo.
-function armarSegmentos(titular: string, apoyo: string, enfasis: string): Segmento[] {
-  const segs: Segmento[] = [];
-  const t = titular.trim();
-  const em = enfasis.trim();
-  const idx = em ? sinAcentos(t).indexOf(sinAcentos(em)) : -1;
-  if (em && idx >= 0) {
-    const antes = t.slice(0, idx).trim();
-    const medio = t.slice(idx, idx + em.length);
-    const despues = t.slice(idx + em.length).trim();
-    if (antes) segs.push({ texto: antes, peso: 900, escala: 1 });
-    segs.push({ texto: medio, peso: 900, escala: 1, color: 'acento' });
-    if (despues) segs.push({ texto: despues, peso: 900, escala: 1 });
-  } else {
-    segs.push({ texto: t, peso: 900, escala: 1 });
-  }
-  if (apoyo.trim()) segs.push({ texto: apoyo.trim(), peso: 400, escala: 0.52 });
-  return segs;
-}
-
-const DE_ZONA: Record<string, Especificacion['posicion']> = {
-  arriba: 'superior_izq',
-  arriba_izq: 'superior_izq',
-  arriba_der: 'superior_der',
-  abajo: 'inferior_izq',
-  abajo_izq: 'inferior_izq',
-  abajo_der: 'inferior_der',
-  izquierda: 'inferior_izq',
-  derecha: 'inferior_der',
-  centro: 'centro',
-};
-
-async function pedir(key: string, contenido: string) {
+async function llamar(key: string, sistema: string, user: string, temp: number): Promise<Record<string, unknown> | null> {
   const res = await fetch(URL_DEEPSEEK, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
     body: JSON.stringify({
       model: MODELO,
       messages: [
-        { role: 'system', content: SISTEMA },
-        { role: 'user', content: contenido },
+        { role: 'system', content: sistema },
+        { role: 'user', content: user },
       ],
-      temperature: 1.1,
+      temperature: temp,
       max_tokens: 800,
       response_format: { type: 'json_object' },
     }),
@@ -151,6 +48,46 @@ async function pedir(key: string, contenido: string) {
   }
 }
 
+function zonasTexto(m: Medidas | null): string {
+  if (!m) return 'Sin foto medida: elige zona "abajo".';
+  return (
+    'Zonas libres de la foto, de más limpia a menos (detalle 0 = vacío, 1 = lleno; luz 0 = oscuro, 1 = claro):\n' +
+    m.zonas.slice(0, 5).map((z) => '- ' + z.nombre + ': detalle ' + z.detalle + ', luz ' + z.luz).join('\n')
+  );
+}
+
+const DE_ZONA: Record<string, Especificacion['posicion']> = {
+  arriba: 'superior_izq',
+  arriba_izq: 'superior_izq',
+  arriba_der: 'superior_der',
+  abajo: 'inferior_izq',
+  abajo_izq: 'inferior_izq',
+  abajo_der: 'inferior_der',
+  izquierda: 'inferior_izq',
+  derecha: 'inferior_der',
+  centro: 'centro',
+};
+
+function armarSegmentos(titular: string, apoyo: string, enfasis: string): Segmento[] {
+  const segs: Segmento[] = [];
+  const t = titular.trim();
+  const em = enfasis.trim();
+  const sin = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const idx = em ? sin(t).indexOf(sin(em)) : -1;
+  if (em && idx >= 0) {
+    const antes = t.slice(0, idx).trim();
+    const medio = t.slice(idx, idx + em.length);
+    const despues = t.slice(idx + em.length).trim();
+    if (antes) segs.push({ texto: antes, peso: 900, escala: 1 });
+    segs.push({ texto: medio, peso: 900, escala: 1, color: 'acento' });
+    if (despues) segs.push({ texto: despues, peso: 900, escala: 1 });
+  } else {
+    segs.push({ texto: t, peso: 900, escala: 1 });
+  }
+  if (apoyo.trim()) segs.push({ texto: apoyo.trim(), peso: 400, escala: 0.52 });
+  return segs;
+}
+
 export async function POST(req: Request) {
   try {
     const { userId } = await auth();
@@ -162,47 +99,77 @@ export async function POST(req: Request) {
     const body = await req.json();
     const promocion = String(body.promocion || body.contexto || '').trim();
     if (!promocion) return NextResponse.json({ error: 'Falta la promoción' }, { status: 400 });
-
+    const giro = String(body.giro || 'no especificado');
     const anteriores: Huella[] = Array.isArray(body.anteriores) ? (body.anteriores as Huella[]) : [];
     const imagen = typeof body.imagen === 'string' ? body.imagen : '';
     const medidas = imagen ? await medirFoto(imagen) : null;
 
-    const datos = {
-      promocion,
-      giro: String(body.giro || 'no especificado'),
-      producto: String(body.producto || ''),
-      tono: String(body.tono || ''),
-    };
-
-    let crudo = await pedir(key, instruccion(datos, medidas, ''));
-    if (!crudo) return NextResponse.json({ error: 'El director no respondió' }, { status: 502 });
-
-    let titular = String(crudo.titular || '').replace(/\s+/g, ' ').trim().slice(0, 70);
-    let apoyo = String(crudo.apoyo || '').replace(/\s+/g, ' ').trim().slice(0, 50);
-
-    // Si recicló las palabras del dueño, se le pide de nuevo, ya con el diagnóstico.
-    if (titular && reciclado(titular, promocion)) {
-      const otro = await pedir(
+    // candidatos: se piden hasta 3 rondas de 2 titulares
+    const candidatos: string[] = [];
+    for (let ronda = 0; ronda < 3 && candidatos.length < 5; ronda++) {
+      const r = await llamar(
         key,
-        instruccion(datos, medidas, 'Tu intento anterior fue "' + titular + '", que repite las palabras del dueño. Escríbelo de nuevo con otras palabras: un gancho de redes, no el dato copiado.')
+        SISTEMA_REDACTOR,
+        [
+          'Dato crudo: "' + promocion + '"',
+          'Giro: ' + giro,
+          'Escribe DOS titulares distintos, cada uno máximo 6 palabras, con gancho y la palabra más fuerte al final. Escríbelos con tus palabras, no las del cliente.',
+          'Devuelve SOLO este JSON: {"titulares": ["...", "..."]}',
+        ].join('\n'),
+        1.1
       );
-      if (otro && otro.titular) {
-        titular = String(otro.titular).replace(/\s+/g, ' ').trim().slice(0, 70);
-        apoyo = String(otro.apoyo || '').replace(/\s+/g, ' ').trim().slice(0, 50);
-        crudo = otro;
+      const arr = r && Array.isArray(r.titulares) ? (r.titulares as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+      for (const t of arr) {
+        const limpio = t.replace(/\s+/g, ' ').trim().slice(0, 70);
+        if (limpio && !candidatos.includes(limpio)) candidatos.push(limpio);
       }
     }
+    if (!candidatos.length) candidatos.push(promocion.slice(0, 70));
 
-    const enfasis = String(crudo.enfasis || '').trim();
-    const segmentos = armarSegmentos(titular || promocion, apoyo, enfasis);
+    // el juez elige
+    let titular = candidatos[0];
+    let porque = '';
+    try {
+      const baseUrl = new URL(req.url).origin;
+      const j = await fetch(baseUrl + '/api/juez', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ promocion, giro, candidatos }),
+      });
+      if (j.ok) {
+        const jd = await j.json();
+        titular = String(jd.titular || candidatos[0]);
+        porque = String(jd.porque || '');
+      }
+    } catch {
+      // si el juez falla, se usa el primer candidato
+    }
 
-    // Zona: solo se acepta una de las más limpias.
-    const pedida = String(crudo.zona || '').trim();
+    // diseño y apoyo
+    const d = await llamar(
+      key,
+      SISTEMA_DISENO,
+      [
+        'Promoción: "' + promocion + '" · Giro: ' + giro,
+        'Titular ya elegido: "' + titular + '"',
+        zonasTexto(medidas),
+        'Devuelve SOLO este JSON:',
+        '{"apoyo":"línea de apoyo corta o vacío","enfasis":"una palabra del titular","zona":"nombre de la zona elegida","especificacion":{"tratamiento":"...","escala":"...","color":"...","alineacion":"...","jerarquia":"...","logo":"...","interlineado":1.12,"rotacion":0,"ancho_max":880,"espaciado_letras":0},"idea":"una frase corta"}',
+        'Valores de tratamiento: solido | outline | sombra | caja | barra | degradado | highlight. escala: dominante | equilibrado | discreto. color: acento_marca | neutro | de_la_foto | duotono. alineacion: izq | der | centro. jerarquia: uniforme | contraste_peso | contraste_tamano | contraste_color. logo: lockup | esquina | integrado | marca_de_agua.',
+      ].join('\n'),
+      1.0
+    );
+
+    const apoyo = String((d && d.apoyo) || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+    const enfasis = String((d && d.enfasis) || '').trim();
+    const segmentos = armarSegmentos(titular, apoyo, enfasis);
+
+    const pedida = String((d && d.zona) || '').trim();
     const limpias = medidas ? medidas.zonas.slice(0, 5).map((z) => z.nombre) : [];
     const zonaNombre = limpias.includes(pedida) ? pedida : limpias[0] || 'abajo';
     const zona = medidas ? medidas.zonas.find((z) => z.nombre === zonaNombre) || medidas.zonas[0] : null;
 
-    const base = crudo.especificacion && typeof crudo.especificacion === 'object' ? (crudo.especificacion as Record<string, unknown>) : {};
+    const base = d && d.especificacion && typeof d.especificacion === 'object' ? (d.especificacion as Record<string, unknown>) : {};
     let spec = normalizarEspecificacion(
       { ...base, titular: segmentos, posicion: DE_ZONA[zonaNombre] || 'inferior_izq' },
       titular
@@ -213,15 +180,12 @@ export async function POST(req: Request) {
       especificacion: spec,
       titular,
       apoyo,
-      oferta: String(crudo.oferta || '').slice(0, 160),
-      idea: String(crudo.idea || '').slice(0, 220),
+      idea: String((d && d.idea) || '').slice(0, 220),
+      porque,
+      candidatos: candidatos.slice(0, 5),
       zona: zona ? { nombre: zona.nombre, detalle: zona.detalle, luz: zona.luz, x: zona.x, y: zona.y, w: zona.w, h: zona.h } : null,
-      zonas: medidas ? medidas.zonas.slice(0, 5) : [],
     });
   } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : 'Error inesperado' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Error inesperado' }, { status: 500 });
   }
 }
