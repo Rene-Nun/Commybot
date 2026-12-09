@@ -122,7 +122,7 @@ export default function RenderPage() {
     <main className="mx-auto max-w-6xl px-4 py-8 text-neutral-900">
       <h1 className="text-xl font-semibold">Diseño desde tu foto</h1>
       <p className="mt-1 text-xs text-neutral-500">
-        Mide la foto, escribe el titular, elige la zona limpia y dibuja con canvas.
+        Mide la foto, escribe el titular, decide la composición y dibuja con canvas.
       </p>
 
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
