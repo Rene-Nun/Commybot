@@ -113,17 +113,13 @@ export async function POST(req: Request) {
     const top = scored.filter((x) => x.s >= best && x.s > 0).map((x) => x.a);
     const cand = best > 0 && top.length >= 3 ? top : pool;
     const art = cand[Math.floor(Math.random() * cand.length)];
-    const escenaFinal = escena || art.e + ', ' + art.c + ', con el fondo en tonos ' + art.p;
     const hasImages = images.length > 0;
     const sizeHint = body.size_hint || 'tamaño estándar del producto, a escala real';
 
-    // La escena la escribe el director con visión (/api/concepto). Si no llega,
-    // se conserva el sorteo viejo como respaldo para no romper el flujo.
+    // La escena la escribe el director con visión. Si no llega, se usa el sorteo viejo.
     let escena = String(body.escena || '').trim().slice(0, 600);
     let composicion = String(body.composicion || '').trim().slice(0, 300);
 
-    // Si el cliente no manda escena, el director la escribe aquí mismo: mira las
-    // fotos y decide el lugar. Una sola llamada por pieza.
     if (!escena && images.length) {
       try {
         const cs = await conceptos({
@@ -144,6 +140,8 @@ export async function POST(req: Request) {
         // sin director: se usa el respaldo de siempre
       }
     }
+
+    const escenaFinal = escena || art.e + ', ' + art.c + ', con el fondo en tonos ' + art.p;
 
     // Lo que el brief del producto aporta a la escena: lugar, luz y publico.
     const briefLines = brief && !escena
