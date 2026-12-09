@@ -24,7 +24,7 @@ async function cargarFuente(slug: string): Promise<string> {
   try {
     const res = await fetch(url);
     if (!res.ok) return 'inter';
-    const ok = GlobalFonts.registerFromBuffer(Buffer.from(await res.arrayBuffer()), familia);
+    const ok = GlobalFonts.register(Buffer.from(await res.arrayBuffer()), familia);
     return ok ? familia : 'inter';
   } catch {
     return 'inter';
