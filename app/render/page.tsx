@@ -170,7 +170,7 @@ export default function RenderPage() {
       {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
       {historial.length > 0 && (
         <p className="mt-2 text-[11px] text-neutral-400">
-          historial: {historial.map((h) => h.tratamiento + '/' + h.posicion).join(' · ')}
+          historial: {historial.map((h) => h.estructura + '/' + h.base).join(' · ')}
         </p>
       )}
 
