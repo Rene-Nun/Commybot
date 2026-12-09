@@ -5,6 +5,7 @@
 // como el generador de imagen, sin llamadas HTTP internas que pierden la sesión.
 
 import { novedad, UMBRALES } from './evaluacion';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 
 const CHAT_URL = 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/chat/completions';
 const MODELS = ['qwen3-vl-plus', 'qwen-vl-max'];
@@ -97,6 +98,26 @@ async function pedir(key: string, contenido: unknown[], evitar: string[]): Promi
   return [];
 }
 
+// El director nunca mira más de 1024 px: se recorta aquí, antes de mandar la foto.
+const MAX_LADO = 1024;
+
+async function reducir(dataUrl: string): Promise<string> {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return '';
+  try {
+    const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
+    const img = await loadImage(Buffer.from(b64, 'base64'));
+    const lado = Math.max(img.width, img.height);
+    if (lado <= MAX_LADO) return dataUrl;
+    const escala = MAX_LADO / lado;
+    const c = createCanvas(Math.round(img.width * escala), Math.round(img.height * escala));
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 90).toString('base64');
+  } catch {
+    return dataUrl;
+  }
+}
+
 export async function conceptos(e: Entrada): Promise<Concepto[]> {
   const anteriores = Array.isArray(e.anteriores) ? e.anteriores.filter((x) => typeof x === 'string').slice(-6) : [];
 
@@ -108,8 +129,10 @@ export async function conceptos(e: Entrada): Promise<Concepto[]> {
     e.brief ? 'Lo que se sabe del producto: ' + JSON.stringify(e.brief).slice(0, 600) : '',
   ].filter(Boolean).join('\n');
 
+  const fotos = (await Promise.all(e.images.slice(0, 2).map((url) => reducir(url)))).filter(Boolean);
+
   const contenido: unknown[] = [
-    ...e.images.slice(0, 2).map((url) => ({ type: 'image_url', image_url: { url } })),
+    ...fotos.map((url) => ({ type: 'image_url', image_url: { url } })),
     ...(datos ? [{ type: 'text', text: datos }] : []),
   ];
 
