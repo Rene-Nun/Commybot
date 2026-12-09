@@ -236,7 +236,7 @@ export async function renderBanner(input: {
     const padY = 64;
     const ancho = panelW - padX * 2;
     const altoMax = H - padY * 2;
-    let factor = 1;
+    let factor = 2.4;
     let filas: Fila[] = [];
     let alto = 0;
 
@@ -286,7 +286,7 @@ export async function renderBanner(input: {
     const ancho = W - padH * 2 - reserva;
     const altoMax = H * 0.56;
 
-    let factor = 1;
+    let factor = 2.4;
     let filas: Fila[] = [];
     let alto = 0;
 
