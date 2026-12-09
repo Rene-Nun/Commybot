@@ -1,10 +1,12 @@
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
-import type { Especificacion, Segmento } from './diseno';
+import type { Especificacion, LineaTitular, Transform } from './diseno';
 import { TAMANO_BASE } from './diseno';
 
-const ANCHO = 1024;
-const ALTO = 1024;
-const PAD = 64;
+const W = 1024;
+const H = 1024;
+
+const INK = '#0C0E11';
+const PAPER = '#F6F3EC';
 
 export type ZonaCaja = { x: number; y: number; w: number; h: number };
 
@@ -13,26 +15,50 @@ function dataUrlABuffer(dataUrl: string): Buffer {
   return Buffer.from(b64, 'base64');
 }
 
-async function cargarFuente(slug: string): Promise<string> {
-  const familia = slug || 'inter';
-  const url = 'https://cdn.jsdelivr.net/npm/@fontsource/' + familia + '/files/' + familia + '-latin-800-normal.woff';
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return 'inter';
-    const key = GlobalFonts.register(Buffer.from(await res.arrayBuffer()), familia);
-    return key ? familia : 'inter';
-  } catch {
-    return 'inter';
-  }
+// --- tipografía: cada peso se registra con su propia familia ---
+// Antes se registraba solo el 800: todo salía igual de negro y no había
+// jerarquía posible. Ahora hay 400 a 900 y cada línea elige el suyo.
+
+const PESOS = [400, 500, 600, 700, 800, 900];
+const cache = new Map<number, string>();
+
+async function cargarPesos(slug: string): Promise<void> {
+  await Promise.all(
+    PESOS.map(async (peso) => {
+      if (cache.has(peso)) return;
+      const url =
+        'https://cdn.jsdelivr.net/npm/@fontsource/' + slug + '/files/' + slug + '-latin-' + peso + '-normal.woff';
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          cache.set(peso, 'sans-serif');
+          return;
+        }
+        const alias = 'ff' + peso;
+        const ok = GlobalFonts.register(Buffer.from(await res.arrayBuffer()), alias);
+        cache.set(peso, ok ? alias : 'sans-serif');
+      } catch {
+        cache.set(peso, 'sans-serif');
+      }
+    })
+  );
 }
 
-function medir(ctx: any, texto: string, espaciado: number): number {
+function familia(peso: number): string {
+  let mejor = 900;
+  for (const p of PESOS) if (Math.abs(p - peso) < Math.abs(mejor - peso)) mejor = p;
+  return cache.get(mejor) || 'sans-serif';
+}
+
+// --- medida y trazo ---
+
+function medir(ctx: any, texto: string, esp: number): number {
   const base = ctx.measureText(texto).width;
-  return espaciado ? base + espaciado * Math.max(0, texto.length - 1) : base;
+  return esp ? base + esp * Math.max(0, texto.length - 1) : base;
 }
 
-function dibujar(ctx: any, texto: string, x: number, y: number, espaciado: number, modo: 'fill' | 'stroke') {
-  if (!espaciado) {
+function dibujar(ctx: any, texto: string, x: number, y: number, esp: number, modo: 'fill' | 'stroke') {
+  if (!esp) {
     if (modo === 'fill') ctx.fillText(texto, x, y);
     else ctx.strokeText(texto, x, y);
     return;
@@ -41,69 +67,103 @@ function dibujar(ctx: any, texto: string, x: number, y: number, espaciado: numbe
   for (const ch of Array.from(texto)) {
     if (modo === 'fill') ctx.fillText(ch, cursor, y);
     else ctx.strokeText(ch, cursor, y);
-    cursor += ctx.measureText(ch).width + espaciado;
+    cursor += ctx.measureText(ch).width + esp;
   }
 }
 
-type Palabra = { txt: string; size: number; peso: number; color: string; fuente: string; espaciado: number; ancho: number };
-type Linea = { palabras: Palabra[]; ancho: number };
-
-function transformar(t: string, tr: string | undefined): string {
+function transformar(t: string, tr?: Transform): string {
   if (tr === 'upper') return t.toUpperCase();
   if (tr === 'lower') return t.toLowerCase();
+  if (tr === 'capitalize') return t.replace(/\b\p{L}/gu, (m) => m.toUpperCase());
   return t;
 }
 
-function crearPalabras(ctx: any, segs: Segmento[], base: number, color: (c?: string) => string, familia: string, espGlobal: number, factor: number): Palabra[] {
-  const out: Palabra[] = [];
-  for (const seg of segs) {
-    const size = base * (seg.escala ?? 1) * factor;
-    const peso = seg.peso ?? 800;
-    const fuente = seg.fuente || familia;
-    const esp = (seg.espaciado ?? 0) + espGlobal;
-    const col = color(seg.color);
-    const texto = transformar(String(seg.texto || ''), seg.transform);
-    ctx.font = peso + ' ' + Math.round(size) + 'px "' + fuente + '"';
-    for (const w of texto.split(/\s+/).filter(Boolean)) {
-      out.push({ txt: w, size, peso, color: col, fuente, espaciado: esp, ancho: medir(ctx, w, esp) });
-    }
-  }
-  return out;
+type Pieza = { texto: string; size: number; peso: number; fam: string; color: string; esp: number; w: number };
+
+type Paleta = { superficie: string; texto: string; muted: string; acento: string };
+
+function paleta(spec: Especificacion, acento: string): Paleta {
+  const oscuro = spec.color_base === 'oscuro';
+  return {
+    superficie: oscuro ? INK : PAPER,
+    texto: oscuro ? '#F7F4EE' : INK,
+    muted: oscuro ? 'rgba(247,244,238,0.74)' : 'rgba(12,14,17,0.68)',
+    acento,
+  };
 }
 
-function anchoDe(p: Palabra[]): number {
-  let w = 0;
-  p.forEach((pal, i) => { w += pal.ancho + (i > 0 ? pal.size * 0.24 : 0); });
-  return w;
+function pieza(
+  ctx: any,
+  texto: string,
+  size: number,
+  peso: number,
+  color: string,
+  extra: number,
+  tr: Transform | undefined,
+  espGlobal: number
+): Pieza {
+  const fam = familia(peso);
+  const t = transformar(texto, tr);
+  const mayus = tr === 'upper';
+  const esp = espGlobal + extra + (mayus ? size * 0.055 : 0);
+  ctx.font = Math.round(peso) + ' ' + Math.round(size) + 'px "' + fam + '"';
+  return { texto: t, size, peso, fam, color, esp, w: medir(ctx, t, esp) };
 }
 
-function partirLineas(palabras: Palabra[], anchoMax: number): Linea[] {
-  const lineas: Linea[] = [];
-  let actual: Palabra[] = [];
-  let w = 0;
+function envolver(ctx: any, texto: string, size: number, peso: number, esp: number, maxW: number): string[] {
+  const fam = familia(peso);
+  ctx.font = Math.round(peso) + ' ' + Math.round(size) + 'px "' + fam + '"';
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  const salida: string[] = [];
+  let actual = '';
   for (const p of palabras) {
-    const sep = actual.length ? p.size * 0.24 : 0;
-    if (actual.length && w + sep + p.ancho > anchoMax) {
-      lineas.push({ palabras: actual, ancho: w });
-      actual = [p];
-      w = p.ancho;
+    const prueba = actual ? actual + ' ' + p : p;
+    if (actual && medir(ctx, prueba, esp) > maxW) {
+      salida.push(actual);
+      actual = p;
     } else {
-      w += sep + p.ancho;
-      actual.push(p);
+      actual = prueba;
     }
   }
-  if (actual.length) lineas.push({ palabras: actual, ancho: w });
-  if (lineas.length > 1) {
-    const ultima = lineas[lineas.length - 1];
-    const previa = lineas[lineas.length - 2];
-    if (ultima.palabras.length === 1 && previa.palabras.length > 1) {
-      const movida = previa.palabras.pop() as Palabra;
-      previa.ancho = anchoDe(previa.palabras);
-      ultima.palabras.unshift(movida);
-      ultima.ancho = anchoDe(ultima.palabras);
-    }
+  if (actual) salida.push(actual);
+  return salida.slice(0, 3);
+}
+
+type Fila = { p: Pieza; gap: number };
+
+function altoFilas(filas: Fila[], inter: number): number {
+  let h = 0;
+  for (const f of filas) h += f.gap + f.p.size * inter;
+  return h;
+}
+
+function dibujarFilas(ctx: any, filas: Fila[], x0: number, ancho: number, y0: number, inter: number, alineacion: string) {
+  let y = y0;
+  for (const f of filas) {
+    y += f.gap;
+    const x =
+      alineacion === 'centro'
+        ? x0 + (ancho - f.p.w) / 2
+        : alineacion === 'der'
+          ? x0 + ancho - f.p.w
+          : x0;
+    const lineaBase = y + f.p.size * 0.8;
+    ctx.font = Math.round(f.p.peso) + ' ' + Math.round(f.p.size) + 'px "' + f.p.fam + '"';
+    ctx.fillStyle = f.p.color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    dibujar(ctx, f.p.texto, x, lineaBase, f.p.esp, 'fill');
+    y += f.p.size * inter;
   }
-  return lineas;
+}
+
+function cubrir(ctx: any, img: any, dx: number, dy: number, dw: number, dh: number, foco: number) {
+  const s = Math.max(dw / img.width, dh / img.height);
+  const sw = dw / s;
+  const sh = dh / s;
+  const sx = (img.width - sw) / 2;
+  const sy = Math.max(0, (img.height - sh) * foco);
+  ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
 export async function renderBanner(input: {
@@ -118,141 +178,172 @@ export async function renderBanner(input: {
   zona?: ZonaCaja | null;
 }): Promise<Buffer> {
   const spec = input.especificacion;
-  const acento = input.acento || '#DC2626';
-  const claro = typeof input.luz_zona === 'number' ? input.luz_zona > 0.55 : false;
-  const neutro = claro ? '#111111' : '#ffffff';
+  const acento = input.acento || '#E11D48';
+  const col = paleta(spec, acento);
+  const inter = spec.interlineado || 0.94;
+  const espGlobal = spec.espaciado_letras || 0;
+  const base = TAMANO_BASE[spec.escala] || 84;
 
-  const color = (c?: string): string => {
-    if (c === 'acento') return acento;
-    if (c === 'neutro' || !c) return neutro;
-    return c;
-  };
+  await cargarPesos(input.familia_fuente || 'inter');
 
-  const canvas = createCanvas(ANCHO, ALTO);
+  const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d') as any;
 
+  let img: any = null;
   if (input.imagen) {
-    const img = await loadImage(dataUrlABuffer(input.imagen));
-    ctx.drawImage(img, 0, 0, ANCHO, ALTO);
-  } else {
-    ctx.fillStyle = '#141414';
-    ctx.fillRect(0, 0, ANCHO, ALTO);
-  }
-
-  const familia = await cargarFuente(input.familia_fuente || 'inter');
-  const base = TAMANO_BASE[spec.escala] || 72;
-  const inter = spec.interlineado && spec.interlineado >= 1 ? spec.interlineado : 1.12;
-  const espGlobal = spec.espaciado_letras || 0;
-  const alineacion = spec.alineacion || 'izq';
-
-  // región donde puede vivir el texto: la zona limpia medida, o el lienzo con margen
-  const z = input.zona;
-  const rx = z ? z.x * ANCHO : PAD;
-  const ry = z ? z.y * ALTO : PAD;
-  const rw = z ? z.w * ANCHO : ANCHO - PAD * 2;
-  const rh = z ? z.h * ALTO : ALTO - PAD * 2;
-  const interno = Math.min(48, Math.min(rw, rh) * 0.08);
-  const availW = Math.max(200, rw - interno * 2);
-  const availH = Math.max(120, rh - interno * 2);
-
-  let lineas: Linea[] = [];
-  let principal = 0;
-  let leading = 0;
-  let factor = 1;
-
-  for (let intento = 0; intento < 28; intento++) {
-    const palabras = crearPalabras(ctx, spec.titular, base, color, familia, espGlobal, factor);
-    lineas = partirLineas(palabras, Math.min(availW, spec.ancho_max || availW));
-    principal = Math.max(1, ...palabras.map((p) => p.size));
-    leading = principal * inter;
-    const alto = (lineas.length - 1) * leading + principal;
-    const ancho = Math.max(1, ...lineas.map((l) => l.ancho));
-    if (alto <= availH && ancho <= availW) break;
-    factor *= 0.9;
-  }
-
-  const anchoBloque = Math.max(1, ...lineas.map((l) => l.ancho));
-  const altoBloque = (lineas.length - 1) * leading + principal;
-  const xBloque = rx + interno + (alineacion === 'centro' ? (availW - anchoBloque) / 2 : alineacion === 'der' ? availW - anchoBloque : 0);
-  const yPrimera = ry + interno + Math.max(0, (availH - altoBloque) / 2) + principal * 0.84;
-
-  ctx.save();
-  const rot = Number(spec.rotacion) || 0;
-  if (rot) {
-    const cy = yPrimera + ((lineas.length - 1) * leading) / 2;
-    ctx.translate(rx + rw / 2, cy);
-    ctx.rotate((rot * Math.PI) / 180);
-    ctx.translate(-(rx + rw / 2), -cy);
-  }
-
-  if (spec.tratamiento === 'caja' || spec.tratamiento === 'highlight') {
-    const padX = principal * 0.36;
-    const padY = principal * 0.28;
-    ctx.fillStyle = spec.tratamiento === 'caja' ? acento : 'rgba(0,0,0,0.5)';
-    ctx.fillRect(xBloque - padX, yPrimera - principal * 0.86 - padY, anchoBloque + padX * 2, altoBloque + padY * 2);
-  }
-
-  let xBase = xBloque;
-  if (spec.tratamiento === 'barra') {
-    const anchoBarra = Math.max(8, principal * 0.07);
-    ctx.fillStyle = acento;
-    ctx.fillRect(xBloque - principal * 0.34, yPrimera - principal * 0.86, anchoBarra, altoBloque);
-    xBase = xBloque + anchoBarra;
-  }
-
-  let y = yPrimera;
-  for (const linea of lineas) {
-    let x = xBase;
-    if (alineacion === 'der') x = xBloque + anchoBloque - linea.ancho;
-    else if (alineacion === 'centro') x = xBloque + (anchoBloque - linea.ancho) / 2;
-
-    let cursor = x;
-    for (const p of linea.palabras) {
-      ctx.font = p.peso + ' ' + Math.round(p.size) + 'px "' + p.fuente + '"';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-
-      if (spec.tratamiento === 'outline') {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(2, p.size * 0.045);
-        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'stroke');
-      } else if (spec.tratamiento === 'sombra') {
-        ctx.fillStyle = p.color;
-        ctx.shadowColor = 'rgba(0,0,0,0.72)';
-        ctx.shadowBlur = p.size * 0.18;
-        ctx.shadowOffsetY = p.size * 0.05;
-        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
-      } else if (spec.tratamiento === 'degradado') {
-        const g = ctx.createLinearGradient(cursor, y - p.size, cursor + p.ancho, y);
-        g.addColorStop(0, acento);
-        g.addColorStop(1, '#ffffff');
-        ctx.fillStyle = g;
-        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
-      } else {
-        const sobreFondo = spec.tratamiento === 'caja' || spec.tratamiento === 'highlight';
-        ctx.fillStyle = sobreFondo ? (claro ? '#111111' : '#ffffff') : p.color;
-        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
-      }
-
-      cursor += p.ancho + p.size * 0.24;
+    try {
+      img = await loadImage(dataUrlABuffer(input.imagen));
+    } catch {
+      img = null;
     }
-    y += leading;
   }
 
-  ctx.restore();
+  const estructura = spec.estructura;
+  const panelW = Math.round(W * 0.38);
+  const areaFoto = estructura === 'panel' ? { x: 0, y: 0, w: W - panelW, h: H } : { x: 0, y: 0, w: W, h: H };
 
+  if (img) {
+    cubrir(ctx, img, areaFoto.x, areaFoto.y, areaFoto.w, areaFoto.h, spec.foto?.foco ?? 0.45);
+  } else {
+    ctx.fillStyle = INK;
+    ctx.fillRect(areaFoto.x, areaFoto.y, areaFoto.w, areaFoto.h);
+  }
+
+  const osc = Math.max(0, Math.min(0.85, spec.foto?.oscurecer ?? 0));
+  if (osc > 0) {
+    ctx.fillStyle = 'rgba(0,0,0,' + osc + ')';
+    ctx.fillRect(areaFoto.x, areaFoto.y, areaFoto.w, areaFoto.h);
+  }
+
+  // --- logo ---
+  let logo: any = null;
+  let logoRatio = 3;
   if (input.logo) {
-    const limg = await loadImage(dataUrlABuffer(input.logo));
-    const ratio = input.logo_alto && input.logo_ancho ? input.logo_ancho / input.logo_alto : 3;
-    const lh = 88;
-    const lw = Math.min(lh * ratio, 280);
-    const abajo = yPrimera > ALTO / 2;
-    const lx = ANCHO - PAD - lw;
-    const ly = abajo ? PAD : ALTO - PAD - lh;
-    ctx.drawImage(limg, lx, ly, lw, lh);
+    try {
+      logo = await loadImage(dataUrlABuffer(input.logo));
+      if (logo && logo.width && logo.alto !== 0) logoRatio = logo.width / logo.height;
+    } catch {
+      logo = null;
+    }
+  }
+  if (logo && input.logo_ancho && input.logo_alto) logoRatio = input.logo_ancho / input.logo_alto;
+
+  if (estructura === 'panel') {
+    ctx.fillStyle = col.superficie;
+    ctx.fillRect(W - panelW, 0, panelW, H);
+
+    const padX = 36;
+    const padY = 64;
+    const ancho = panelW - padX * 2;
+    const altoMax = H - padY * 2;
+    let factor = 1;
+    let filas: Fila[] = [];
+    let alto = 0;
+
+    for (let i = 0; i < 30; i++) {
+      const f: Fila[] = [];
+      if (spec.etiqueta) {
+        f.push({
+          p: pieza(ctx, spec.etiqueta, base * 0.2 * factor, 600, col.acento, 0, 'upper', espGlobal),
+          gap: 0,
+        });
+        f[f.length - 1].gap = 0;
+      }
+      spec.titular.forEach((l: LineaTitular, idx) => {
+        const size = base * 1.12 * (l.escala ?? 1) * factor;
+        const color = l.color === 'acento' ? col.acento : l.color || col.texto;
+        f.push({
+          p: pieza(ctx, l.texto, size, l.peso ?? 900, color, 0, l.transform, espGlobal),
+          gap: idx === 0 ? (spec.etiqueta ? base * 0.16 * factor : 0) : 0,
+        });
+      });
+      if (spec.apoyo) {
+        const asize = base * 0.28 * factor;
+        const lineas = envolver(ctx, spec.apoyo, asize, 400, espGlobal * 0.4, ancho);
+        lineas.forEach((t, idx) => {
+          f.push({
+            p: pieza(ctx, t, asize, 400, col.muted, 0, 'none', espGlobal * 0.4),
+            gap: idx === 0 ? base * 0.34 * factor : asize * 0.22,
+          });
+        });
+      }
+      filas = f;
+      alto = altoFilas(f, inter);
+      const anchoMax = Math.max(1, ...f.map((x) => x.p.w));
+      if (anchoMax <= ancho && alto <= altoMax) break;
+      factor *= 0.92;
+    }
+
+    const y0 = padY + Math.max(0, (altoMax - alto) / 2);
+    dibujarFilas(ctx, filas, W - panelW + padX, ancho, y0, inter, spec.alineacion);
+  } else {
+    // banda inferior: la foto respira, el texto vive en una barra sólida
+    const padH = 56;
+    const padV = 46;
+    const logoAlto = 54;
+    const logoAncho = logo ? Math.min(logoAlto * logoRatio, 150) : 0;
+    const reserva = logo ? logoAncho + 36 : 0;
+    const ancho = W - padH * 2 - reserva;
+    const altoMax = H * 0.56;
+
+    let factor = 1;
+    let filas: Fila[] = [];
+    let alto = 0;
+
+    for (let i = 0; i < 30; i++) {
+      const f: Fila[] = [];
+      if (spec.etiqueta) {
+        f.push({ p: pieza(ctx, spec.etiqueta, base * 0.2 * factor, 700, col.acento, 0, 'upper', espGlobal), gap: 0 });
+      }
+      spec.titular.forEach((l: LineaTitular, idx) => {
+        const size = base * (l.escala ?? 1) * factor;
+        const color = l.color === 'acento' ? col.acento : l.color || col.texto;
+        f.push({
+          p: pieza(ctx, l.texto, size, l.peso ?? 900, color, 0, l.transform, espGlobal),
+          gap: idx === 0 ? (spec.etiqueta ? base * 0.14 * factor : 0) : 0,
+        });
+      });
+      if (spec.apoyo) {
+        const asize = base * 0.26 * factor;
+        const lineas = envolver(ctx, spec.apoyo, asize, 400, espGlobal * 0.4, ancho);
+        lineas.forEach((t, idx) => {
+          f.push({
+            p: pieza(ctx, t, asize, 400, col.muted, 0, 'none', espGlobal * 0.4),
+            gap: idx === 0 ? base * 0.3 * factor : asize * 0.24,
+          });
+        });
+      }
+      filas = f;
+      alto = altoFilas(f, inter);
+      const anchoMax = Math.max(1, ...f.map((x) => x.p.w));
+      if (anchoMax <= ancho && alto <= altoMax) break;
+      factor *= 0.92;
+    }
+
+    const bandaAlto = Math.round(alto + padV * 2);
+    const top = H - bandaAlto;
+    ctx.fillStyle = col.superficie;
+    ctx.fillRect(0, top, W, bandaAlto);
+
+    dibujarFilas(ctx, filas, padH, ancho, top + padV, inter, spec.alineacion);
+
+    if (logo) {
+      const ly = top + (bandaAlto - logoAlto) / 2;
+      const lx = W - padH - logoAncho;
+      ctx.drawImage(logo, lx, ly, logoAncho, logoAlto);
+    }
+  }
+
+  if (logo && estructura === 'panel') {
+    const lh = 46;
+    const lw = Math.min(lh * logoRatio, 140);
+    ctx.drawImage(logo, W - panelW + 36, H - 64 - lh, lw, lh);
+  }
+
+  if (logo && spec.logo === 'esquina' && estructura !== 'panel') {
+    const lh = 56;
+    const lw = Math.min(lh * logoRatio, 160);
+    ctx.drawImage(logo, W - 56 - lw, 56, lw, lh);
   }
 
   return canvas.toBuffer('image/png');
