@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { createClient } from '@supabase/supabase-js';
+import { conceptos } from '@/lib/director-arte';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -118,8 +119,31 @@ export async function POST(req: Request) {
 
     // La escena la escribe el director con visión (/api/concepto). Si no llega,
     // se conserva el sorteo viejo como respaldo para no romper el flujo.
-    const escena = String(body.escena || '').trim().slice(0, 600);
-    const composicion = String(body.composicion || '').trim().slice(0, 300);
+    let escena = String(body.escena || '').trim().slice(0, 600);
+    let composicion = String(body.composicion || '').trim().slice(0, 300);
+
+    // Si el cliente no manda escena, el director la escribe aquí mismo: mira las
+    // fotos y decide el lugar. Una sola llamada por pieza.
+    if (!escena && images.length) {
+      try {
+        const cs = await conceptos({
+          key: DASHSCOPE_API_KEY,
+          images,
+          contexto: context,
+          giro: String(body.giro || ''),
+          tono: String(body.tone || ''),
+          palette,
+          brief,
+          anteriores: Array.isArray(body.anteriores) ? (body.anteriores as unknown[]).filter((x): x is string => typeof x === 'string') : [],
+        });
+        if (cs.length) {
+          escena = cs[0].escena;
+          composicion = cs[0].composicion;
+        }
+      } catch {
+        // sin director: se usa el respaldo de siempre
+      }
+    }
 
     // Lo que el brief del producto aporta a la escena: lugar, luz y publico.
     const briefLines = brief && !escena
@@ -192,6 +216,7 @@ ${designRules}`
       meta: {
         model: MODEL,
         escena: escenaFinal.slice(0, 70),
+        con_director: Boolean(escena),
         categoria: cat,
         candidatas: cand.length,
         refs: hasImages ? Math.min(images.length, 3) : 0,
