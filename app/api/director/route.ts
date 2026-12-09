@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { normalizarEspecificacion } from '@/lib/diseno';
-import type { Especificacion, Segmento } from '@/lib/diseno';
+import type { Especificacion } from '@/lib/diseno';
 import { medirFoto } from '@/lib/foto';
 import type { Medidas } from '@/lib/foto';
-import { variar } from '@/lib/variedad';
+import { variar, huella } from '@/lib/variedad';
 import type { Huella } from '@/lib/variedad';
 
 export const runtime = 'nodejs';
@@ -14,10 +14,10 @@ const URL_DEEPSEEK = 'https://api.deepseek.com/chat/completions';
 const MODELO = 'deepseek-chat';
 
 const SISTEMA_REDACTOR =
-  'Eres redactor publicitario para redes sociales en México. Conviertes el dato crudo de un microempresario en un titular que una marca real publicaría. Escribes con tus palabras, no con las del cliente.';
+  'Eres redactor publicitario de redes en México. Conviertes lo que un microempresario te cuenta en un titular que una marca real publicaría, con tus palabras.';
 
-const SISTEMA_DISENO =
-  'Eres director de arte de publicidad para redes en México. Decides cómo se ve el titular sobre una fotografía: jerarquía, contraste, aire y un solo punto focal.';
+const SISTEMA_ARTE =
+  'Eres director de arte de publicidad de redes en México. Compones: decides qué línea del titular va enorme, cuál pequeña, y qué superficie le da casa al texto para que la foto respire.';
 
 async function llamar(key: string, sistema: string, user: string, temp: number): Promise<Record<string, unknown> | null> {
   const res = await fetch(URL_DEEPSEEK, {
@@ -48,44 +48,40 @@ async function llamar(key: string, sistema: string, user: string, temp: number):
   }
 }
 
-function zonasTexto(m: Medidas | null): string {
-  if (!m) return 'Sin foto medida: elige zona "abajo".';
-  return (
-    'Zonas libres de la foto, de más limpia a menos (detalle 0 = vacío, 1 = lleno; luz 0 = oscuro, 1 = claro):\n' +
-    m.zonas.slice(0, 5).map((z) => '- ' + z.nombre + ': detalle ' + z.detalle + ', luz ' + z.luz).join('\n')
-  );
+const normal = (s: string) =>
+  s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+type LineaCruda = { texto: string; escala?: number; peso?: number; color?: string };
+
+// El director de arte puede inventar palabras al partir. Si lo hace, se
+// descarta su partición y se parte el titular aprobado, sin inventar nada.
+function lineasValidas(titular: string, crudas: LineaCruda[]): boolean {
+  if (!crudas.length) return false;
+  const propias = normal(titular).split(' ').filter(Boolean);
+  const dichas = normal(crudas.map((l) => l.texto).join(' ')).split(' ').filter(Boolean);
+  if (!dichas.length) return false;
+  if (dichas.length < Math.ceil(propias.length * 0.7)) return false;
+  return dichas.every((w) => propias.includes(w));
 }
 
-const DE_ZONA: Record<string, Especificacion['posicion']> = {
-  arriba: 'superior_izq',
-  arriba_izq: 'superior_izq',
-  arriba_der: 'superior_der',
-  abajo: 'inferior_izq',
-  abajo_izq: 'inferior_izq',
-  abajo_der: 'inferior_der',
-  izquierda: 'inferior_izq',
-  derecha: 'inferior_der',
-  centro: 'centro',
-};
+function partirSinInventar(titular: string): LineaCruda[] {
+  const palabras = titular.split(/\s+/).filter(Boolean);
+  if (palabras.length <= 1) return [{ texto: titular, escala: 1, peso: 900 }];
+  if (palabras.length === 2) return [
+    { texto: palabras[0], escala: 0.66, peso: 600 },
+    { texto: palabras[1], escala: 1, peso: 900 },
+  ];
+  const corte = Math.max(1, Math.floor(palabras.length / 2));
+  return [
+    { texto: palabras.slice(0, corte).join(' '), escala: 0.6, peso: 600 },
+    { texto: palabras.slice(corte).join(' '), escala: 1, peso: 900 },
+  ];
+}
 
-function armarSegmentos(titular: string, apoyo: string, enfasis: string): Segmento[] {
-  const segs: Segmento[] = [];
-  const t = titular.trim();
-  const em = enfasis.trim();
-  const sin = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const idx = em ? sin(t).indexOf(sin(em)) : -1;
-  if (em && idx >= 0) {
-    const antes = t.slice(0, idx).trim();
-    const medio = t.slice(idx, idx + em.length);
-    const despues = t.slice(idx + em.length).trim();
-    if (antes) segs.push({ texto: antes, peso: 900, escala: 1 });
-    segs.push({ texto: medio, peso: 900, escala: 1, color: 'acento' });
-    if (despues) segs.push({ texto: despues, peso: 900, escala: 1 });
-  } else {
-    segs.push({ texto: t, peso: 900, escala: 1 });
-  }
-  if (apoyo.trim()) segs.push({ texto: apoyo.trim(), peso: 400, escala: 0.52 });
-  return segs;
+function focoDeZona(nombre: string): number {
+  if (nombre.startsWith('arriba')) return 0.85;
+  if (nombre.startsWith('abajo')) return 0.15;
+  return 0.45;
 }
 
 export async function POST(req: Request) {
@@ -102,36 +98,35 @@ export async function POST(req: Request) {
     const giro = String(body.giro || 'no especificado');
     const anteriores: Huella[] = Array.isArray(body.anteriores) ? (body.anteriores as Huella[]) : [];
     const imagen = typeof body.imagen === 'string' ? body.imagen : '';
-    const medidas = imagen ? await medirFoto(imagen) : null;
+    const medidas: Medidas | null = imagen ? await medirFoto(imagen) : null;
 
-    // candidatos: se piden hasta 3 rondas de 2 titulares
+    // 1) candidatos de titular
     const candidatos: string[] = [];
     for (let ronda = 0; ronda < 3 && candidatos.length < 5; ronda++) {
       const r = await llamar(
         key,
         SISTEMA_REDACTOR,
         [
-          'Dato crudo: "' + promocion + '"',
+          'Esto te cuenta el dueño: "' + promocion + '"',
           'Giro: ' + giro,
-          'Escribe DOS titulares distintos, cada uno máximo 6 palabras, con gancho y la palabra más fuerte al final. Escríbelos con tus palabras, no las del cliente.',
-          'Devuelve SOLO este JSON: {"titulares": ["...", "..."]}',
+          'Escribe DOS titulares distintos, de 2 a 6 palabras, con gancho. Con tus palabras, no las suyas.',
+          'Devuelve solo este JSON: {"titulares": ["...", "..."]}',
         ].join('\n'),
         1.1
       );
       const arr = r && Array.isArray(r.titulares) ? (r.titulares as unknown[]).filter((x): x is string => typeof x === 'string') : [];
       for (const t of arr) {
-        const limpio = t.replace(/\s+/g, ' ').trim().slice(0, 70);
+        const limpio = t.replace(/\s+/g, ' ').trim().slice(0, 60);
         if (limpio && !candidatos.includes(limpio)) candidatos.push(limpio);
       }
     }
-    if (!candidatos.length) candidatos.push(promocion.slice(0, 70));
+    if (!candidatos.length) candidatos.push(promocion.slice(0, 60));
 
-    // el juez elige
+    // 2) el juez elige
     let titular = candidatos[0];
     let porque = '';
     try {
-      const baseUrl = new URL(req.url).origin;
-      const j = await fetch(baseUrl + '/api/juez', {
+      const j = await fetch(new URL(req.url).origin + '/api/juez', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ promocion, giro, candidatos }),
@@ -142,36 +137,63 @@ export async function POST(req: Request) {
         porque = String(jd.porque || '');
       }
     } catch {
-      // si el juez falla, se usa el primer candidato
+      // sin juez se usa el primer candidato
     }
 
-    // diseño y apoyo
+    // 3) composición
+    const aire = medidas
+      ? 'El aire de la foto está ' + medidas.zonas.slice(0, 3).map((z) => z.nombre).join(', ') + '.'
+      : '';
+
     const d = await llamar(
       key,
-      SISTEMA_DISENO,
+      SISTEMA_ARTE,
       [
-        'Promoción: "' + promocion + '" · Giro: ' + giro,
-        'Titular ya elegido: "' + titular + '"',
-        zonasTexto(medidas),
-        'Devuelve SOLO este JSON:',
-        '{"apoyo":"línea de apoyo corta o vacío","enfasis":"una palabra del titular","zona":"nombre de la zona elegida","especificacion":{"tratamiento":"...","escala":"...","color":"...","alineacion":"...","jerarquia":"...","logo":"...","interlineado":1.12,"rotacion":0,"ancho_max":880,"espaciado_letras":0},"idea":"una frase corta"}',
-        'Valores de tratamiento: solido | outline | sombra | caja | barra | degradado | highlight. escala: dominante | equilibrado | discreto. color: acento_marca | neutro | de_la_foto | duotono. alineacion: izq | der | centro. jerarquia: uniforme | contraste_peso | contraste_tamano | contraste_color. logo: lockup | esquina | integrado | marca_de_agua.',
+        'Titular aprobado: "' + titular + '"',
+        'Giro: ' + giro + '. ' + aire,
+        'Elige estructura: "banda" (foto completa, texto en barra sólida abajo) o "panel" (foto a la izquierda, columna sólida a la derecha).',
+        'Parte el titular en 1 a 4 líneas. Cada línea es una decisión: la del golpe va escala 1 y peso 900; las de apoyo 0.6 y peso 600.',
+        'Puedes sumar una etiqueta de 1 o 2 palabras para arriba y una línea de apoyo de máximo 8 palabras.',
+        'Devuelve solo este JSON: {"estructura":"banda|panel","color_base":"oscuro|claro","alineacion":"izq|centro|der","escala":"dominante|equilibrado|discreto","etiqueta":"","lineas":[{"texto":"","escala":1,"peso":900,"color":"acento"}],"apoyo":"","porque":"una frase"}',
       ].join('\n'),
-      1.0
+      0.9
     );
 
-    const apoyo = String((d && d.apoyo) || '').replace(/\s+/g, ' ').trim().slice(0, 50);
-    const enfasis = String((d && d.enfasis) || '').trim();
-    const segmentos = armarSegmentos(titular, apoyo, enfasis);
+    const crudas: LineaCruda[] = [];
+    if (d && Array.isArray(d.lineas)) {
+      for (const item of d.lineas as unknown[]) {
+        if (typeof item === 'string') {
+          const t = item.trim();
+          if (t) crudas.push({ texto: t, escala: 1, peso: 900 });
+        } else if (item && typeof item === 'object') {
+          const o = item as Record<string, unknown>;
+          const t = typeof o.texto === 'string' ? o.texto.trim() : '';
+          if (t) crudas.push({
+            texto: t,
+            escala: typeof o.escala === 'number' ? o.escala : 1,
+            peso: typeof o.peso === 'number' ? o.peso : 900,
+            color: typeof o.color === 'string' ? o.color : undefined,
+          });
+        }
+      }
+    }
+    const lineas = lineasValidas(titular, crudas) ? crudas.slice(0, 4) : partirSinInventar(titular);
 
-    const pedida = String((d && d.zona) || '').trim();
-    const limpias = medidas ? medidas.zonas.slice(0, 5).map((z) => z.nombre) : [];
-    const zonaNombre = limpias.includes(pedida) ? pedida : limpias[0] || 'abajo';
-    const zona = medidas ? medidas.zonas.find((z) => z.nombre === zonaNombre) || medidas.zonas[0] : null;
+    const zonaLimpia = medidas ? medidas.zonas[0] : null;
+    const estructura = d && (d.estructura === 'panel' || d.estructura === 'banda') ? d.estructura : 'banda';
 
-    const base = d && d.especificacion && typeof d.especificacion === 'object' ? (d.especificacion as Record<string, unknown>) : {};
-    let spec = normalizarEspecificacion(
-      { ...base, titular: segmentos, posicion: DE_ZONA[zonaNombre] || 'inferior_izq' },
+    let spec: Especificacion = normalizarEspecificacion(
+      {
+        estructura,
+        etiqueta: d && typeof d.etiqueta === 'string' ? d.etiqueta : '',
+        titular: lineas,
+        apoyo: d && typeof d.apoyo === 'string' ? d.apoyo : '',
+        alineacion: d && typeof d.alineacion === 'string' ? d.alineacion : 'izq',
+        color_base: d && typeof d.color_base === 'string' ? d.color_base : 'oscuro',
+        escala: d && typeof d.escala === 'string' ? d.escala : 'equilibrado',
+        logo: body.logo ? 'banda' : 'ninguno',
+        foto: { foco: zonaLimpia ? focoDeZona(zonaLimpia.nombre) : 0.45, oscurecer: 0 },
+      },
       titular
     );
     spec = variar(spec, anteriores);
@@ -179,11 +201,15 @@ export async function POST(req: Request) {
     return NextResponse.json({
       especificacion: spec,
       titular,
-      apoyo,
-      idea: String((d && d.idea) || '').slice(0, 220),
+      apoyo: spec.apoyo,
+      etiqueta: spec.etiqueta,
+      idea: String((d && d.porque) || '').slice(0, 220),
       porque,
       candidatos: candidatos.slice(0, 5),
-      zona: zona ? { nombre: zona.nombre, detalle: zona.detalle, luz: zona.luz, x: zona.x, y: zona.y, w: zona.w, h: zona.h } : null,
+      huella: huella(spec),
+      zona: zonaLimpia
+        ? { nombre: zonaLimpia.nombre, detalle: zonaLimpia.detalle, luz: zonaLimpia.luz, x: zonaLimpia.x, y: zonaLimpia.y, w: zonaLimpia.w, h: zonaLimpia.h }
+        : null,
     });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Error inesperado' }, { status: 500 });
