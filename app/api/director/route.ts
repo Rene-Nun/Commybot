@@ -1,33 +1,54 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { normalizarEspecificacion } from '@/lib/diseno';
+import type { Especificacion } from '@/lib/diseno';
+import { medirFoto } from '@/lib/foto';
+import type { Medidas } from '@/lib/foto';
 
+export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const URL_DEEPSEEK = 'https://api.deepseek.com/chat/completions';
 const MODELO = 'deepseek-chat';
 
-// El director de arte. No dibuja: decide. Recibe la promoción y el brief del
-// producto, y devuelve UNA especificación de diseño con el vocabulario de lib/diseno.
-// La salida se normaliza siempre, así que nunca entra una especificación inválida.
-
 const SISTEMA =
-  'Eres director de arte de publicidad para redes sociales en México. No dibujas: decides cómo se ve el titular sobre una fotografía. Piensas como diseñador: jerarquía, contraste, aire, tensión, y un solo punto focal.';
+  'Eres director de arte de publicidad para redes sociales en México. Escribes el titular y decides cómo se ve sobre la foto: jerarquía, contraste, aire, un solo punto focal.';
 
-function instruccion(d: Record<string, string>): string {
+// Ajusta la posición a la foto: el texto va donde hay menos detalle y se elige
+// el lado con la luminancia que permita leer. Es corrección, no prohibición.
+function ajustarAlaFoto(spec: Especificacion, m: Medidas | null): { spec: Especificacion; luzZona?: number } {
+  if (!m) return { spec };
+  const { zonas, luz } = m;
+  const lado = zonas.arriba <= zonas.abajo ? 'superior' : 'inferior';
+  const actual = String(spec.posicion).startsWith('superior') ? 'superior' : 'inferior';
+  const horizontal = /_(izq|der)$/.test(String(spec.posicion)) ? String(spec.posicion).split('_')[1] : 'izq';
+  const diferencia = Math.abs(zonas.arriba - zonas.abajo);
+  const posicion = (diferencia > 0.04 && actual !== lado ? lado + '_' + horizontal : spec.posicion) as Especificacion['posicion'];
+  const luzZona = lado === 'superior' ? luz.arriba : luz.abajo;
+  return { spec: { ...spec, posicion }, luzZona };
+}
+
+function instruccion(d: Record<string, string>, m: Medidas | null): string {
+  const medidas = m
+    ? 'Zonas de detalle (0 = zona limpia, 1 = zona con mucho detalle): arriba ' + m.zonas.arriba + ', abajo ' + m.zonas.abajo + ', izquierda ' + m.zonas.izquierda + ', derecha ' + m.zonas.derecha + '. Luminancia (0 = oscuro, 1 = claro): arriba ' + m.luz.arriba + ', abajo ' + m.luz.abajo + '. Elige la zona más limpia y el color que contraste con su luminancia.'
+    : 'No hay foto medida: elige una composición que funcione sobre cualquier fondo.';
+
   return [
     'Pieza a diseñar:',
-    '- Promoción: ' + d.promocion,
+    '- Lo que el negocio quiere comunicar: ' + d.promocion,
     '- Giro: ' + d.giro,
-    d.que_es ? '- Producto: ' + d.que_es : '',
-    d.lugar ? '- Lugar de la foto: ' + d.lugar : '',
-    d.luz ? '- Luz de la foto: ' + d.luz : '',
-    d.publico ? '- Público: ' + d.publico : '',
+    d.producto ? '- Producto: ' + d.producto : '',
     d.tono ? '- Tono de marca: ' + d.tono : '',
-    '- Titular propuesto: ' + d.titular,
     '',
-    'Devuelve SOLO un JSON con estas claves y estos valores permitidos:',
-    'titular: 1 a 3 bloques {texto, peso(100-900), escala(0.5-2.4), color("acento"|"neutro"), transform("none"|"upper"|"lower"), espaciado(-6 a 20)}',
+    medidas,
+    '',
+    'Devuelve SOLO este JSON:',
+    '{"titular": "frase de 3 a 7 palabras", "especificacion": {...}, "idea": "una frase corta que explique la decisión"}',
+    '',
+    'El titular es TU trabajo: escríbelo como gancho, con las palabras del cliente como contexto, no copiadas. Debe ser corto, concreto y con fuerza al final.',
+    '',
+    'especificacion acepta solo estas claves y valores:',
+    'titular: 1 a 3 bloques {texto, peso(100-900), escala(0.5-2.4), color("acento"|"neutro"), transform("none"|"upper"|"lower"), espaciado(-6 a 20)}. Puedes repartir la frase en bloques para crear jerarquía.',
     'alineacion: izq | der | centro',
     'interlineado: 1 a 1.6',
     'espaciado_letras: -8 a 24',
@@ -41,9 +62,6 @@ function instruccion(d: Record<string, string>): string {
     'posicion: superior_izq | superior_der | inferior_izq | inferior_der | centro | zona_de_aire',
     'color: acento_marca | neutro | de_la_foto | duotono',
     'logo: lockup | esquina | integrado | marca_de_agua',
-    'idea: una frase corta que explique la decisión',
-    '',
-    'Puedes partir el titular en bloques para crear jerarquía: una palabra grande y otra pequeña, un peso fino contra uno negro, un acento de color. Elige lo que le quede mejor a ESTA promoción; varía el tratamiento entre piezas distintas. El texto debe quedar legible sobre la foto.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -61,18 +79,14 @@ export async function POST(req: Request) {
     const promocion = String(body.promocion || body.contexto || '').trim();
     if (!promocion) return NextResponse.json({ error: 'Falta la promoción' }, { status: 400 });
 
-    const brief = body.brief && typeof body.brief === 'object' ? body.brief : {};
-    const titular = String(body.titular || promocion).slice(0, 80);
+    const imagen = typeof body.imagen === 'string' ? body.imagen : '';
+    const medidas = imagen ? await medirFoto(imagen) : null;
 
     const datos = {
       promocion,
       giro: String(body.giro || 'no especificado'),
-      que_es: String(brief.que_es || ''),
-      lugar: String(brief.lugar || ''),
-      luz: String(brief.luz || ''),
-      publico: String(brief.publico || ''),
+      producto: String(body.producto || ''),
       tono: String(body.tono || ''),
-      titular,
     };
 
     const res = await fetch(URL_DEEPSEEK, {
@@ -82,10 +96,10 @@ export async function POST(req: Request) {
         model: MODELO,
         messages: [
           { role: 'system', content: SISTEMA },
-          { role: 'user', content: instruccion(datos) },
+          { role: 'user', content: instruccion(datos, medidas) },
         ],
-        temperature: 1.0,
-        max_tokens: 700,
+        temperature: 1.05,
+        max_tokens: 800,
         response_format: { type: 'json_object' },
       }),
     });
@@ -100,22 +114,28 @@ export async function POST(req: Request) {
     const texto = typeof raw === 'string' ? raw : '';
     const limpio = texto.replace(/```json|```/g, '').trim();
 
-    let crudo: unknown = null;
+    let crudo: Record<string, unknown> | null = null;
     try {
-      crudo = JSON.parse(limpio);
+      crudo = JSON.parse(limpio) as Record<string, unknown>;
     } catch {
-      const m = limpio.match(/{[\s\S]*}/);
-      if (m) {
-        try { crudo = JSON.parse(m[0]); } catch { crudo = null; }
+      const m2 = limpio.match(/{[\s\S]*}/);
+      if (m2) {
+        try { crudo = JSON.parse(m2[0]) as Record<string, unknown>; } catch { crudo = null; }
       }
     }
-
     if (!crudo) return NextResponse.json({ error: 'El director no devolvió JSON válido' }, { status: 502 });
 
-    const especificacion = normalizarEspecificacion(crudo, titular);
-    const idea = String((crudo as Record<string, unknown>).idea || '').slice(0, 200);
+    const titularEscrito = String(crudo.titular || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const normalizada = normalizarEspecificacion(crudo.especificacion, titularEscrito || promocion);
+    const { spec, luzZona } = ajustarAlaFoto(normalizada, medidas);
 
-    return NextResponse.json({ especificacion, idea });
+    return NextResponse.json({
+      especificacion: spec,
+      titular: titularEscrito,
+      idea: String(crudo.idea || '').slice(0, 200),
+      medidas,
+      luz_zona: luzZona,
+    });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Error inesperado' },
