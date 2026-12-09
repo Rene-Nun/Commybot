@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY!;
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
@@ -6,6 +7,10 @@ const MODEL = 'deepseek-chat';
 
 export async function POST(req: Request) {
   try {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
     const body = await req.json();
     const context: string = body.context || '';
     const giro: string = body.giro || '';
