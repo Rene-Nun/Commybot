@@ -6,13 +6,6 @@ const ANCHO = 1024;
 const ALTO = 1024;
 const PAD = 72;
 
-function resolverColor(c: string | undefined, acento: string, neutro: string): string {
-  if (!c) return neutro;
-  if (c === 'acento') return acento;
-  if (c === 'neutro') return neutro;
-  return c;
-}
-
 function dataUrlABuffer(dataUrl: string): Buffer {
   const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
   return Buffer.from(b64, 'base64');
@@ -31,13 +24,12 @@ async function cargarFuente(slug: string): Promise<string> {
   }
 }
 
-function medirTexto(ctx: any, texto: string, espaciado: number): number {
+function medir(ctx: any, texto: string, espaciado: number): number {
   const base = ctx.measureText(texto).width;
-  if (!espaciado) return base;
-  return base + espaciado * Math.max(0, texto.length - 1);
+  return espaciado ? base + espaciado * Math.max(0, texto.length - 1) : base;
 }
 
-function dibujarTexto(ctx: any, texto: string, x: number, y: number, espaciado: number, modo: 'fill' | 'stroke') {
+function dibujar(ctx: any, texto: string, x: number, y: number, espaciado: number, modo: 'fill' | 'stroke') {
   if (!espaciado) {
     if (modo === 'fill') ctx.fillText(texto, x, y);
     else ctx.strokeText(texto, x, y);
@@ -52,8 +44,7 @@ function dibujarTexto(ctx: any, texto: string, x: number, y: number, espaciado: 
 }
 
 type Palabra = { txt: string; size: number; peso: number; color: string; fuente: string; espaciado: number; ancho: number };
-type Unidad = { palabras: Palabra[]; ancho: number };
-type Linea = { unidades: Unidad[]; ancho: number };
+type Linea = { palabras: Palabra[]; ancho: number };
 
 function transformar(t: string, tr: string | undefined): string {
   if (tr === 'upper') return t.toUpperCase();
@@ -61,74 +52,57 @@ function transformar(t: string, tr: string | undefined): string {
   return t;
 }
 
-// Cada segmento es una unidad: no se parte a la mitad si cabe entero.
-function construirUnidades(ctx: any, segs: Segmento[], base: number, acento: string, neutro: string, familia: string, espGlobal: number, factor: number): Unidad[] {
-  const out: Unidad[] = [];
+function crearPalabras(ctx: any, segs: Segmento[], base: number, color: (c?: string) => string, familia: string, espGlobal: number, factor: number): Palabra[] {
+  const out: Palabra[] = [];
   for (const seg of segs) {
     const size = base * (seg.escala ?? 1) * factor;
     const peso = seg.peso ?? 800;
     const fuente = seg.fuente || familia;
     const esp = (seg.espaciado ?? 0) + espGlobal;
-    const color = resolverColor(seg.color, acento, neutro);
+    const col = color(seg.color);
     const texto = transformar(String(seg.texto || ''), seg.transform);
     ctx.font = peso + ' ' + Math.round(size) + 'px "' + fuente + '"';
-    const palabras: Palabra[] = [];
-    let ancho = 0;
-    texto.split(/\s+/).filter(Boolean).forEach((w, i) => {
-      const a = medirTexto(ctx, w, esp);
-      palabras.push({ txt: w, size, peso, color, fuente, espaciado: esp, ancho: a });
-      ancho += a + (i > 0 ? size * 0.26 : 0);
-    });
-    if (palabras.length) out.push({ palabras, ancho });
+    for (const w of texto.split(/\s+/).filter(Boolean)) {
+      out.push({ txt: w, size, peso, color: col, fuente, espaciado: esp, ancho: medir(ctx, w, esp) });
+    }
   }
   return out;
 }
 
-function partirLineas(unidades: Unidad[], anchoMax: number): Linea[] {
+function anchoLinea(p: Palabra[]): number {
+  let w = 0;
+  p.forEach((pal, i) => { w += pal.ancho + (i > 0 ? pal.size * 0.26 : 0); });
+  return w;
+}
+
+function partirLineas(palabras: Palabra[], anchoMax: number): Linea[] {
   const lineas: Linea[] = [];
-  let actual: Unidad[] = [];
-  let ancho = 0;
-  const cerrar = () => {
-    if (actual.length) lineas.push({ unidades: actual, ancho });
-    actual = [];
-    ancho = 0;
-  };
-  for (const u of unidades) {
-    const espacio = actual.length ? actual[actual.length - 1].palabras[0].size * 0.26 : 0;
-    if (u.ancho <= anchoMax && (!actual.length || ancho + espacio + u.ancho <= anchoMax)) {
-      ancho = ancho + espacio + u.ancho;
-      actual.push(u);
-      continue;
-    }
-    // la unidad no cabe: si hay algo en la línea, se cierra y se reintenta
-    if (actual.length) {
-      cerrar();
-      if (u.ancho <= anchoMax) {
-        actual.push(u);
-        ancho = u.ancho;
-        continue;
-      }
-    }
-    // unidad más ancha que el lienzo: se parte por palabras
-    let parcial: Palabra[] = [];
-    let anchoParcial = 0;
-    for (const p of u.palabras) {
-      const sep = parcial.length ? p.size * 0.26 : 0;
-      if (parcial.length && anchoParcial + sep + p.ancho > anchoMax) {
-        lineas.push({ unidades: [{ palabras: parcial, ancho: anchoParcial }], ancho: anchoParcial });
-        parcial = [p];
-        anchoParcial = p.ancho;
-      } else {
-        anchoParcial += sep + p.ancho;
-        parcial.push(p);
-      }
-    }
-    if (parcial.length) {
-      actual = [{ palabras: parcial, ancho: anchoParcial }];
-      ancho = anchoParcial;
+  let actual: Palabra[] = [];
+  let w = 0;
+  for (const p of palabras) {
+    const sep = actual.length ? p.size * 0.26 : 0;
+    if (actual.length && w + sep + p.ancho > anchoMax) {
+      lineas.push({ palabras: actual, ancho: w });
+      actual = [p];
+      w = p.ancho;
+    } else {
+      w += sep + p.ancho;
+      actual.push(p);
     }
   }
-  cerrar();
+  if (actual.length) lineas.push({ palabras: actual, ancho: w });
+
+  // viuda: una sola palabra sola en la última línea se baja acompañada
+  if (lineas.length > 1) {
+    const ultima = lineas[lineas.length - 1];
+    const previa = lineas[lineas.length - 2];
+    if (ultima.palabras.length === 1 && previa.palabras.length > 1) {
+      const movida = previa.palabras.pop() as Palabra;
+      previa.ancho = anchoLinea(previa.palabras);
+      ultima.palabras.unshift(movida);
+      ultima.ancho = anchoLinea(ultima.palabras);
+    }
+  }
   return lineas;
 }
 
@@ -140,10 +114,18 @@ export async function renderBanner(input: {
   logo_alto?: number;
   acento?: string;
   familia_fuente?: string;
+  luz_zona?: number;
 }): Promise<Buffer> {
   const spec = input.especificacion;
   const acento = input.acento || '#DC2626';
-  const neutro = '#ffffff';
+  const claro = typeof input.luz_zona === 'number' && input.luz_zona > 0.55;
+  const neutro = claro ? '#111111' : '#ffffff';
+
+  const color = (c?: string): string => {
+    if (c === 'acento') return acento;
+    if (c === 'neutro' || !c) return neutro;
+    return c;
+  };
 
   const canvas = createCanvas(ANCHO, ALTO);
   const ctx = canvas.getContext('2d') as any;
@@ -163,6 +145,7 @@ export async function renderBanner(input: {
   const espGlobal = spec.espaciado_letras || 0;
   const arriba = String(spec.posicion || '').startsWith('superior');
   const altoMax = ALTO * (spec.escala === 'dominante' ? 0.54 : spec.escala === 'discreto' ? 0.3 : 0.42);
+  const alineacion = spec.alineacion || 'izq';
 
   let lineas: Linea[] = [];
   let principal = 0;
@@ -171,9 +154,9 @@ export async function renderBanner(input: {
   let factor = 1;
 
   for (let intento = 0; intento < 24; intento++) {
-    const unidades = construirUnidades(ctx, spec.titular, base, acento, neutro, familia, espGlobal, factor);
-    lineas = partirLineas(unidades, anchoMax);
-    principal = Math.max(1, ...lineas.map((l) => Math.max(...l.unidades.map((u) => Math.max(...u.palabras.map((p) => p.size))))));
+    const palabras = crearPalabras(ctx, spec.titular, base, color, familia, espGlobal, factor);
+    lineas = partirLineas(palabras, anchoMax);
+    principal = Math.max(1, ...palabras.map((p) => p.size));
     leading = principal * inter;
     altoTotal = lineas.length * leading;
     const anchoReal = Math.max(1, ...lineas.map((l) => l.ancho));
@@ -181,69 +164,80 @@ export async function renderBanner(input: {
     factor *= 0.92;
   }
 
-  const yTop = arriba ? PAD : ALTO - PAD - altoTotal + leading * 0.78;
+  const yTop = arriba ? PAD + principal * 0.86 : ALTO - PAD - (lineas.length - 1) * leading;
 
   ctx.save();
   const rot = Number(spec.rotacion) || 0;
   if (rot) {
-    const cx = ANCHO / 2;
-    const cy = yTop + (altoTotal - leading) / 2;
-    ctx.translate(cx, cy);
+    const cy = yTop + ((lineas.length - 1) * leading) / 2;
+    ctx.translate(ANCHO / 2, cy);
     ctx.rotate((rot * Math.PI) / 180);
-    ctx.translate(-cx, -cy);
+    ctx.translate(-ANCHO / 2, -cy);
+  }
+
+  const anchoBloque = Math.max(1, ...lineas.map((l) => l.ancho));
+  const altoBloque = (lineas.length - 1) * leading + principal;
+
+  // fondos a nivel de bloque (no por línea)
+  if (spec.tratamiento === 'caja' || spec.tratamiento === 'highlight') {
+    const padX = principal * 0.34;
+    const padY = principal * 0.26;
+    let x0 = PAD;
+    if (alineacion === 'der') x0 = ANCHO - PAD - anchoBloque;
+    else if (alineacion === 'centro') x0 = (ANCHO - anchoBloque) / 2;
+    ctx.fillStyle = spec.tratamiento === 'caja' ? acento : 'rgba(0,0,0,0.55)';
+    ctx.fillRect(x0 - padX, yTop - principal * 0.86 - padY, anchoBloque + padX * 2, altoBloque + padY * 2);
+  }
+
+  let xBase = PAD;
+  if (spec.tratamiento === 'barra') {
+    let x0 = PAD;
+    if (alineacion === 'der') x0 = ANCHO - PAD - anchoBloque;
+    else if (alineacion === 'centro') x0 = (ANCHO - anchoBloque) / 2;
+    const anchoBarra = Math.max(8, principal * 0.07);
+    ctx.fillStyle = acento;
+    ctx.fillRect(x0 - principal * 0.34, yTop - principal * 0.86, anchoBarra, altoBloque);
+    xBase = PAD + anchoBarra;
   }
 
   let y = yTop;
   for (const linea of lineas) {
-    let x = PAD;
-    if (spec.alineacion === 'der') x = ANCHO - PAD - linea.ancho;
-    else if (spec.alineacion === 'centro') x = (ANCHO - linea.ancho) / 2;
-
-    if (spec.tratamiento === 'caja' || spec.tratamiento === 'highlight') {
-      ctx.fillStyle = spec.tratamiento === 'caja' ? acento : 'rgba(0,0,0,0.55)';
-      const extra = principal * 0.2;
-      ctx.fillRect(x - extra, y - principal * 0.8 - extra * 0.6, linea.ancho + extra * 2, principal * 1.0 + extra * 1.2);
-    }
-    if (spec.tratamiento === 'barra') {
-      ctx.fillStyle = acento;
-      ctx.fillRect(x, y - principal * 0.78, Math.max(8, principal * 0.075), principal * 0.78);
-      x += principal * 0.3;
-    }
+    let x = xBase;
+    if (alineacion === 'der') x = ANCHO - PAD - linea.ancho;
+    else if (alineacion === 'centro') x = (ANCHO - linea.ancho) / 2;
 
     let cursor = x;
-    for (const u of linea.unidades) {
-      for (let i = 0; i < u.palabras.length; i++) {
-        const p = u.palabras[i];
-        ctx.font = p.peso + ' ' + Math.round(p.size) + 'px "' + p.fuente + '"';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'alphabetic';
+    for (const p of linea.palabras) {
+      ctx.font = p.peso + ' ' + Math.round(p.size) + 'px "' + p.fuente + '"';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
 
-        if (spec.tratamiento === 'outline') {
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = Math.max(2, p.size * 0.045);
-          dibujarTexto(ctx, p.txt, cursor, y, p.espaciado, 'stroke');
-        } else if (spec.tratamiento === 'sombra') {
-          ctx.fillStyle = p.color;
-          ctx.shadowColor = 'rgba(0,0,0,0.7)';
-          ctx.shadowBlur = p.size * 0.18;
-          ctx.shadowOffsetY = p.size * 0.05;
-          dibujarTexto(ctx, p.txt, cursor, y, p.espaciado, 'fill');
-          ctx.shadowColor = 'transparent';
-          ctx.shadowBlur = 0;
-          ctx.shadowOffsetY = 0;
-        } else if (spec.tratamiento === 'degradado') {
-          const g = ctx.createLinearGradient(cursor, y - p.size, cursor + p.ancho, y);
-          g.addColorStop(0, acento);
-          g.addColorStop(1, '#ffffff');
-          ctx.fillStyle = g;
-          dibujarTexto(ctx, p.txt, cursor, y, p.espaciado, 'fill');
-        } else {
-          ctx.fillStyle = spec.tratamiento === 'caja' || spec.tratamiento === 'highlight' ? '#ffffff' : p.color;
-          dibujarTexto(ctx, p.txt, cursor, y, p.espaciado, 'fill');
-        }
-
-        cursor += p.ancho + p.size * 0.26;
+      if (spec.tratamiento === 'outline') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(2, p.size * 0.045);
+        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'stroke');
+      } else if (spec.tratamiento === 'sombra') {
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = 'rgba(0,0,0,0.7)';
+        ctx.shadowBlur = p.size * 0.18;
+        ctx.shadowOffsetY = p.size * 0.05;
+        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+      } else if (spec.tratamiento === 'degradado') {
+        const g = ctx.createLinearGradient(cursor, y - p.size, cursor + p.ancho, y);
+        g.addColorStop(0, acento);
+        g.addColorStop(1, '#ffffff');
+        ctx.fillStyle = g;
+        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
+      } else {
+        const sobreFondo = spec.tratamiento === 'caja' || spec.tratamiento === 'highlight';
+        ctx.fillStyle = sobreFondo ? (claro ? '#111111' : '#ffffff') : p.color;
+        dibujar(ctx, p.txt, cursor, y, p.espaciado, 'fill');
       }
+
+      cursor += p.ancho + p.size * 0.26;
     }
     y += leading;
   }
