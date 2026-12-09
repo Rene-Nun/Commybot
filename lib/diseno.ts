@@ -1,33 +1,22 @@
 // lib/diseno.ts
 //
-// El contrato del diseño. El director de arte (un modelo) decide la composición
-// y el renderizador la ejecuta. No es una lista de plantillas: es una estructura
-// con geometría propia y un titular partido en líneas por decisión, no por ancho.
+// El contrato. El modelo ya no decide tamaños, pesos ni interlineados: eso es
+// una escala del sistema. Decide papel (qué línea carga el golpe) y palabras.
+// Todo lo que se puede contar, se cuenta aquí y no se le pide al modelo.
 
 export const ESTRUCTURAS = ['banda', 'panel'] as const;
 export const ESCALAS = ['dominante', 'equilibrado', 'discreto'] as const;
 export const ALINEACIONES = ['izq', 'centro', 'der'] as const;
 export const BASES = ['oscuro', 'claro'] as const;
-export const LOGOS = ['banda', 'esquina', 'ninguno'] as const;
-export const TRANSFORMS = ['none', 'upper', 'lower', 'capitalize'] as const;
+export const ROLES = ['principal', 'secundaria'] as const;
 
 export type Estructura = (typeof ESTRUCTURAS)[number];
 export type Escala = (typeof ESCALAS)[number];
 export type Alineacion = (typeof ALINEACIONES)[number];
 export type Base = (typeof BASES)[number];
-export type LogoTratamiento = (typeof LOGOS)[number];
-export type Transform = (typeof TRANSFORMS)[number];
+export type Rol = (typeof ROLES)[number];
 
-// Una línea del titular es una decisión de composición: qué dice y con qué
-// jerarquía. El salto lo pone el director; el motor no lo recalcula.
-export type LineaTitular = {
-  texto: string;
-  escala?: number;
-  peso?: number;
-  color?: string;
-  transform?: Transform;
-  espaciado?: number;
-};
+export type LineaTitular = { texto: string; rol: Rol; color?: string };
 
 export type Especificacion = {
   estructura: Estructura;
@@ -35,23 +24,121 @@ export type Especificacion = {
   titular: LineaTitular[];
   apoyo: string;
   alineacion: Alineacion;
-  interlineado: number;
-  espaciado_letras: number;
   escala: Escala;
   color_base: Base;
-  logo: LogoTratamiento;
   foto: { foco: number; oscurecer: number };
 };
 
-export const TAMANO_BASE: Record<Escala, number> = {
-  dominante: 104,
-  equilibrado: 84,
-  discreto: 66,
-};
+// La escala tipográfica. Un solo sistema para todas las piezas: así dos
+// diseños distintos se ven de la misma casa.
+export const ESCALA_TIPO = {
+  dominante: 116,
+  equilibrado: 96,
+  discreto: 78,
+} as const;
+
+export const REM = {
+  etiqueta: { rel: 0.2, peso: 700, track: 0.1, lead: 1 },
+  principal: { rel: 1, peso: 900, track: -0.015, lead: 0.94 },
+  secundaria: { rel: 0.52, peso: 500, track: 0, lead: 1 },
+  apoyo: { rel: 0.17, peso: 400, track: 0.005, lead: 1 },
+} as const;
+
+// Palabras que no sostienen una línea: si una línea queda con una sola de
+// estas, está mal cortada.
+const VACIAS = new Set([
+  'de', 'del', 'la', 'el', 'los', 'las', 'un', 'una', 'unos', 'unas', 'y', 'o', 'u',
+  'a', 'en', 'con', 'por', 'para', 'que', 'al', 'se', 'su', 'sus', 'lo', 'mi', 'tu',
+  'mas', 'sin', 'ya', 'no', 'es', 'son', 'the', 'and', 'of',
+]);
+
+export function palabras(s: string): string[] {
+  return s.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+}
+
+export function normal(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Un titular de banner son dos o tres palabras. Se cuenta, no se pide.
+export function titularCorto(t: string): boolean {
+  const p = palabras(t);
+  return p.length >= 1 && p.length <= 3 && t.length <= 26;
+}
+
+export function apoyoCorto(a: string): boolean {
+  return palabras(a).length <= 5;
+}
+
+export function comparte(a: string, b: string): boolean {
+  const pa = normal(a).split(' ').filter((w) => w && !VACIAS.has(w));
+  const pb = new Set(normal(b).split(' ').filter((w) => w && !VACIAS.has(w)));
+  return pa.some((w) => pb.has(w));
+}
+
+function esVacia(p: string): boolean {
+  return VACIAS.has(normal(p));
+}
+
+// Cortes con reglas objetivas: sin palabras partidas, sin líneas de una sola
+// palabra vacía, sin empezar con signo de puntuación.
+function limpiar(lineas: LineaTitular[]): LineaTitular[] {
+  const out: LineaTitular[] = [];
+  for (const l of lineas) {
+    let texto = l.texto.replace(/\s+/g, ' ').trim();
+    if (!texto) continue;
+    texto = texto.replace(/^[,.;:!?]+/, '').trim();
+    if (!texto) continue;
+    const p = palabras(texto);
+    if (out.length && p.length === 1 && esVacia(p[0])) {
+      out[out.length - 1].texto += ' ' + texto;
+      continue;
+    }
+    if (out.length && p.length > 1 && esVacia(p[0])) {
+      out[out.length - 1].texto += ' ' + p[0];
+      texto = p.slice(1).join(' ');
+    }
+    out.push({ texto, rol: l.rol, color: l.color });
+  }
+  return out;
+}
+
+// Reparto determinista cuando el modelo no da cortes usables.
+export function partirTitular(texto: string): LineaTitular[] {
+  const p = palabras(texto).slice(0, 3);
+  if (!p.length) return [{ texto: 'Tu marca', rol: 'principal' }];
+  if (p.length === 1) return [{ texto: p[0], rol: 'principal' }];
+  if (p.length === 2) return [{ texto: p[0], rol: 'secundaria' }, { texto: p[1], rol: 'principal' }];
+  return limpiar([
+    { texto: p[0], rol: 'secundaria' },
+    { texto: p.slice(1).join(' '), rol: 'principal' },
+  ]);
+}
+
+export function cortesValidos(titular: string, lineas: LineaTitular[]): boolean {
+  if (!lineas.length || lineas.length > 3) return false;
+  const propias = new Set(normal(titular).split(' ').filter(Boolean));
+  const dichas = normal(lineas.map((l) => l.texto).join(' ')).split(' ').filter(Boolean);
+  if (!dichas.length) return false;
+  if (dichas.some((w) => !propias.has(w))) return false;
+  if (dichas.length < propias.size) return false;
+  const limpias = limpiar(lineas);
+  if (limpias.length !== lineas.length) return false;
+  if (limpias.length > 1 && palabras(limpias[0].texto).length === 1 && esVacia(palabras(limpias[0].texto)[0])) return false;
+  const principales = limpias.filter((l) => l.rol === 'principal');
+  if (principales.length !== 1) return false;
+  return true;
+}
 
 type Crudo = Record<string, unknown>;
 
-function txt(v: unknown, max: number): string {
+function texto(v: unknown, max: number): string {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
@@ -61,75 +148,41 @@ function num(v: unknown, def: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-function elige<T extends string>(v: unknown, permitidos: readonly T[], def: T): T {
-  return typeof v === 'string' && (permitidos as readonly string[]).includes(v) ? (v as T) : def;
-}
-
-// Si el director no manda líneas, se parte el respaldo en bloques cortos.
-// Es el único lugar donde el motor decide saltos, y es un plan B.
-function partirDeGolpe(texto: string): LineaTitular[] {
-  const palabras = texto.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-  if (!palabras.length) return [{ texto: 'Tu marca', escala: 1 }];
-  const porLinea = palabras.length <= 2 ? 1 : palabras.length <= 4 ? 2 : 3;
-  const lineas: LineaTitular[] = [];
-  for (let i = 0; i < palabras.length; i += porLinea) {
-    lineas.push({ texto: palabras.slice(i, i + porLinea).join(' '), escala: i === 0 ? 0.6 : 1 });
-  }
-  return lineas.slice(0, 4);
+function elige<T extends string>(v: unknown, ok: readonly T[], def: T): T {
+  return typeof v === 'string' && (ok as readonly string[]).includes(v) ? (v as T) : def;
 }
 
 export function normalizarEspecificacion(crudo: Crudo, respaldo: string): Especificacion {
   const c = crudo && typeof crudo === 'object' ? crudo : {};
-  const estructura = elige(c.estructura, ESTRUCTURAS, 'banda');
-  const escala = elige(c.escala, ESCALAS, 'equilibrado');
-  const alineacion = elige(c.alineacion, ALINEACIONES, 'izq');
-  const color_base = elige(c.color_base, BASES, 'oscuro');
-  const logo = elige(c.logo, LOGOS, 'banda');
 
   const crudas: LineaTitular[] = [];
-  const entrada = Array.isArray(c.titular) ? (c.titular as unknown[]) : [];
-  for (const item of entrada) {
+  for (const item of Array.isArray(c.titular) ? (c.titular as unknown[]) : []) {
     if (typeof item === 'string') {
-      const t = txt(item, 40);
-      if (t) crudas.push({ texto: t, escala: 1 });
-      continue;
-    }
-    if (item && typeof item === 'object') {
+      const t = texto(item, 40);
+      if (t) crudas.push({ texto: t, rol: 'principal' });
+    } else if (item && typeof item === 'object') {
       const o = item as Crudo;
-      const t = txt(o.texto, 40);
+      const t = texto(o.texto, 40);
       if (!t) continue;
-      const peso = num(o.peso, 900, 100, 900);
-      crudas.push({
-        texto: t,
-        escala: num(o.escala, 1, 0.3, 1.6),
-        peso: Math.round(peso / 100) * 100,
-        color: txt(o.color, 24) || undefined,
-        transform: elige(o.transform, TRANSFORMS, 'none'),
-        espaciado: num(o.espaciado, 0, -0.04, 0.3),
-      });
+      crudas.push({ texto: t, rol: elige(o.rol, ROLES, 'principal'), color: texto(o.color, 20) || undefined });
     }
   }
 
-  const titular = crudas.length ? crudas.slice(0, 4) : partirDeGolpe(respaldo);
+  const titular: LineaTitular[] = crudas.length
+    ? (crudas.filter((l) => l.rol === 'principal').length === 1 ? limpiar(crudas) : partirTitular(crudas.map((l) => l.texto).join(' ')))
+    : partirTitular(respaldo);
 
   const f = c.foto && typeof c.foto === 'object' ? (c.foto as Crudo) : {};
-  const foto = {
-    foco: num(f.foco, 0.45, 0, 1),
-    oscurecer: num(f.oscurecer, 0, 0, 0.85),
-  };
 
   return {
-    estructura,
-    etiqueta: txt(c.etiqueta, 20).toUpperCase(),
-    titular,
-    apoyo: txt(c.apoyo, 64),
-    alineacion,
-    interlineado: num(c.interlineado, 0.94, 0.8, 1.4),
-    espaciado_letras: num(c.espaciado_letras, 0, -0.03, 0.25),
-    escala,
-    color_base,
-    logo,
-    foto,
+    estructura: elige(c.estructura, ESTRUCTURAS, 'banda'),
+    etiqueta: texto(c.etiqueta, 18).toUpperCase(),
+    titular: titular.slice(0, 3),
+    apoyo: texto(c.apoyo, 44),
+    alineacion: elige(c.alineacion, ALINEACIONES, 'izq'),
+    escala: elige(c.escala, ESCALAS, 'equilibrado'),
+    color_base: elige(c.color_base, BASES, 'oscuro'),
+    foto: { foco: num(f.foco, 0.45, 0, 1), oscurecer: num(f.oscurecer, 0, 0, 0.85) },
   };
 }
 
@@ -138,10 +191,10 @@ export const EJEMPLO: Especificacion = normalizarEspecificacion(
     estructura: 'banda',
     etiqueta: 'Ya llegó',
     titular: [
-      { texto: 'CHAMARRAS', escala: 1, peso: 900 },
-      { texto: 'nuevas', escala: 0.9, peso: 700, color: 'acento' },
+      { texto: 'CHAMARRAS', rol: 'principal' },
+      { texto: 'nuevas', rol: 'secundaria', color: 'acento' },
     ],
-    apoyo: 'Tallas S a XL · Cambios sin problema',
+    apoyo: 'Tallas S a XL',
   },
   'Chamarras nuevas'
 );
