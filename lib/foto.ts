@@ -1,16 +1,34 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 
-// Mide la foto: cuánto detalle hay en cada zona (para no poner texto encima)
-// y qué tan clara es cada zona (para elegir el color del texto).
-export type Medidas = {
-  zonas: { arriba: number; abajo: number; izquierda: number; derecha: number; centro: number };
-  luz: { arriba: number; abajo: number; izquierda: number; derecha: number; centro: number };
+// Mide la foto y devuelve zonas candidatas ordenadas por limpieza (menos detalle).
+// El diseño elige entre las más limpias: así el texto nunca cae sobre una cara.
+
+export type Zona = {
+  nombre: string;
+  detalle: number;
+  luz: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 };
 
-type Acc = { s: number; n: number };
+export type Medidas = { zonas: Zona[] };
 
-function gris(data: Uint8ClampedArray, i: number): number {
-  return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+const CANDIDATOS: { nombre: string; x: number; y: number; w: number; h: number }[] = [
+  { nombre: 'arriba', x: 0, y: 0, w: 1, h: 0.3 },
+  { nombre: 'abajo', x: 0, y: 0.7, w: 1, h: 0.3 },
+  { nombre: 'izquierda', x: 0, y: 0, w: 0.4, h: 1 },
+  { nombre: 'derecha', x: 0.6, y: 0, w: 0.4, h: 1 },
+  { nombre: 'arriba_izq', x: 0, y: 0, w: 0.55, h: 0.45 },
+  { nombre: 'arriba_der', x: 0.45, y: 0, w: 0.55, h: 0.45 },
+  { nombre: 'abajo_izq', x: 0, y: 0.55, w: 0.55, h: 0.45 },
+  { nombre: 'abajo_der', x: 0.45, y: 0.55, w: 0.55, h: 0.45 },
+  { nombre: 'centro', x: 0.2, y: 0.3, w: 0.6, h: 0.4 },
+];
+
+function gris(d: Uint8ClampedArray, i: number): number {
+  return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
 }
 
 export async function medirFoto(dataUrl: string): Promise<Medidas | null> {
@@ -21,46 +39,49 @@ export async function medirFoto(dataUrl: string): Promise<Medidas | null> {
     const c = createCanvas(lado, lado);
     const ctx = c.getContext('2d');
     ctx.drawImage(img, 0, 0, lado, lado);
-    const d = ctx.getImageData(0, 0, lado, lado);
-    const data = d.data;
+    const data = ctx.getImageData(0, 0, lado, lado).data;
 
-    const zonas: Record<string, Acc> = { arriba: { s: 0, n: 0 }, abajo: { s: 0, n: 0 }, izquierda: { s: 0, n: 0 }, derecha: { s: 0, n: 0 }, centro: { s: 0, n: 0 } };
-    const luz: Record<string, Acc> = { arriba: { s: 0, n: 0 }, abajo: { s: 0, n: 0 }, izquierda: { s: 0, n: 0 }, derecha: { s: 0, n: 0 }, centro: { s: 0, n: 0 } };
-
-    for (let y = 1; y < lado - 1; y += 2) {
-      for (let x = 1; x < lado - 1; x += 2) {
+    // mapa de detalle y luminancia
+    const det = new Float32Array(lado * lado);
+    const lum = new Float32Array(lado * lado);
+    for (let y = 1; y < lado - 1; y++) {
+      for (let x = 1; x < lado - 1; x++) {
         const i = (y * lado + x) * 4;
         const gx = Math.abs(gris(data, i + 4) - gris(data, i - 4));
         const gy = Math.abs(gris(data, i + lado * 4) - gris(data, i - lado * 4));
-        const e = (gx + gy) / 510;
-        const l = gris(data, i) / 255;
-        const marcar = (obj: Record<string, Acc>, k: string) => {
-          obj[k].s += obj === zonas ? e : l;
-          obj[k].n += 1;
-        };
-        if (y < lado * 0.25) { marcar(zonas, 'arriba'); marcar(luz, 'arriba'); }
-        if (y > lado * 0.75) { marcar(zonas, 'abajo'); marcar(luz, 'abajo'); }
-        if (x < lado * 0.25) { marcar(zonas, 'izquierda'); marcar(luz, 'izquierda'); }
-        if (x > lado * 0.75) { marcar(zonas, 'derecha'); marcar(luz, 'derecha'); }
-        if (x > lado * 0.25 && x < lado * 0.75 && y > lado * 0.25 && y < lado * 0.75) {
-          marcar(zonas, 'centro');
-          marcar(luz, 'centro');
-        }
+        det[y * lado + x] = (gx + gy) / 510;
+        lum[y * lado + x] = gris(data, i) / 255;
       }
     }
 
-    const prom = (obj: Record<string, Acc>) => {
-      const out: Record<string, number> = {};
-      for (const k of Object.keys(obj)) out[k] = obj[k].n ? Math.round((obj[k].s / obj[k].n) * 1000) / 1000 : 0;
-      return out;
-    };
+    const zonas: Zona[] = CANDIDATOS.map((z) => {
+      const x0 = Math.floor(z.x * lado);
+      const y0 = Math.floor(z.y * lado);
+      const x1 = Math.min(lado, Math.ceil((z.x + z.w) * lado));
+      const y1 = Math.min(lado, Math.ceil((z.y + z.h) * lado));
+      let sD = 0;
+      let sL = 0;
+      let n = 0;
+      for (let y = y0; y < y1; y += 2) {
+        for (let x = x0; x < x1; x += 2) {
+          sD += det[y * lado + x];
+          sL += lum[y * lado + x];
+          n += 1;
+        }
+      }
+      return {
+        nombre: z.nombre,
+        detalle: n ? Math.round((sD / n) * 1000) / 1000 : 1,
+        luz: n ? Math.round((sL / n) * 1000) / 1000 : 0.5,
+        x: z.x,
+        y: z.y,
+        w: z.w,
+        h: z.h,
+      };
+    });
 
-    const z = prom(zonas);
-    const l = prom(luz);
-    return {
-      zonas: { arriba: z.arriba, abajo: z.abajo, izquierda: z.izquierda, derecha: z.derecha, centro: z.centro },
-      luz: { arriba: l.arriba, abajo: l.abajo, izquierda: l.izquierda, derecha: l.derecha, centro: l.centro },
-    };
+    zonas.sort((a, b) => a.detalle - b.detalle);
+    return { zonas };
   } catch {
     return null;
   }
