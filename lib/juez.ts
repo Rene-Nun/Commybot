@@ -1,5 +1,3 @@
-import 'server-only';
-
 // El juez elige entre candidatos con criterio de oficio. No tiene listas de
 // palabras prohibidas: si una palabra suena a bodega, la descarta por juicio.
 // Vive en una librería y no en una ruta porque el director lo llama en el
