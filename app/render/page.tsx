@@ -90,15 +90,7 @@ export default function RenderPage() {
       setIdea(d.idea || '');
       setZona(d.zona || null);
       const e = d.especificacion;
-      setHistorial((h) => [
-        ...h,
-        {
-          estructura: String(e.estructura),
-          base: String(e.color_base),
-          alineacion: String(e.alineacion),
-          escala: String(e.escala),
-        },
-      ]);
+      if (d.huella) setHistorial((h) => [...h, d.huella as Huella]);
       await dibujar(e, d.zona || null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error');
