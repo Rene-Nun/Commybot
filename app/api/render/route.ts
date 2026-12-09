@@ -25,6 +25,7 @@ export async function POST(req: Request) {
       acento: body.acento,
       familia_fuente: body.familia_fuente,
       luz_zona: typeof body.luz_zona === 'number' ? body.luz_zona : undefined,
+      zona: body.zona && typeof body.zona === 'object' ? body.zona : null,
     });
 
     return NextResponse.json({ image: 'data:image/png;base64,' + buf.toString('base64') });
