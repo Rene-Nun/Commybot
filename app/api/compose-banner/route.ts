@@ -211,7 +211,7 @@ export async function POST(req: Request) {
     const logoBox = (maxH: number, maxW: number, src: string) => {
       if (!src) return null;
       if (logoW > 0 && logoH > 0) {
-        const k = Math.min(maxH / logoH, maxW / logoW, 1.4);
+        const k = Math.min(maxH / logoH, maxW / logoW);
         const w = Math.max(1, Math.min(Math.round(logoW * k), maxW));
         const ht = Math.max(1, Math.min(Math.round(logoH * k), maxH));
         return h('div', { style: { display: 'flex', width: w, height: ht } },
@@ -221,7 +221,7 @@ export async function POST(req: Request) {
     };
 
     const sizeFor = (available: number) =>
-      Math.max(42, Math.min(88, Math.floor(available / longest / 0.56)));
+      Math.max(38, Math.min(48, Math.floor(available / longest / 0.56)));
 
     const textNodes = (size: number, c1: string, c2: string) => [
       h('div', { style: { display: 'flex', fontSize: size, fontWeight: 800, lineHeight: 1.06, letterSpacing: -1, color: c1 } }, t[0]),
@@ -238,33 +238,30 @@ export async function POST(req: Request) {
       },
     });
 
-    const textoBloque = (size: number, c1: string, c2: string, extra?: any) =>
-      h('div', {
+    const bloqueFoto = (size: number, c1: string, c2: string, extra?: any) => {
+      const lg = logoBox(56, 200, logoWhite || logoColor);
+      return h('div', {
         style: {
           position: 'absolute' as const,
           left: 64,
           right: 64,
-          ...(arriba ? { top: 72 } : { bottom: 72 }),
+          ...(arriba ? { top: 56 } : { bottom: 56 }),
           display: 'flex',
           flexDirection: 'column' as const,
           gap: 12,
           alignItems: 'flex-start',
           maxWidth: 880,
         },
-      }, ...textNodes(size, c1, c2), extra || null);
-
-    const logoEsquina = (src: string) =>
-      src
-        ? h('div', { style: { position: 'absolute' as const, ...(arriba ? { bottom: 56 } : { top: 56 }), right: 56, display: 'flex' } }, logoBox(96, 288, src))
-        : null;
+      }, lg, ...textNodes(size, c1, c2), extra || null);
+    };
 
     let element: any;
 
     if (recurso === 'franja') {
-      const BAND_H = [120, 150, 172][variant % 3];
+      const BAND_H = [64, 80, 96][variant % 3];
       const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(BAND_H * 3, Math.round((logoW / logoH) * BAND_H)) : 220;
       const bandCol = 1024 - 112 - bandLogoW - 28;
-      const bandFont = Math.max(34, Math.min(60, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
+      const bandFont = Math.max(30, Math.min(48, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
       const col = h('div', { style: { display: 'flex', flexDirection: 'column' as const, gap: 4, flex: 1, alignItems: 'flex-start' } },
         ...textNodes(Math.min(bandFont, sizeFor(bandCol)), textOn, textOn));
       const lg = logoBox(BAND_H, BAND_H * 3, logoFor(superficie));
@@ -282,7 +279,7 @@ export async function POST(req: Request) {
         },
       }, lg, col));
     } else if (recurso === 'caja') {
-      const lg = logoBox(120, 360, logoFor(superficie));
+      const lg = logoBox(72, 220, logoFor(superficie));
       element = h('div', { style: root }, h('div', {
         style: {
           position: 'absolute' as const,
@@ -292,7 +289,7 @@ export async function POST(req: Request) {
           display: 'flex',
           alignItems: 'center',
           gap: 24,
-          padding: '32px 40px',
+          padding: '24px 32px',
           backgroundColor: surfColor,
           borderRadius: 16,
           maxWidth: 880,
@@ -300,11 +297,11 @@ export async function POST(req: Request) {
       }, lg, h('div', { style: { display: 'flex', flexDirection: 'column' as const, gap: 6, flex: 1 } }, ...textNodes(sizeFor(600), textOn, textOn))));
     } else if (recurso === 'barra') {
       const barrita = h('div', { style: { width: 96, height: 10, backgroundColor: accent } });
-      element = h('div', { style: root }, scrimLocal, logoEsquina(logoFor('none')), textoBloque(sizeFor(880), WHITE, WHITE, barrita));
+      element = h('div', { style: root }, scrimLocal, bloqueFoto(sizeFor(880), WHITE, WHITE, barrita));
     } else if (recurso === 'sombra') {
-      element = h('div', { style: root }, scrimLocal, logoEsquina(logoFor('none')), textoBloque(sizeFor(880), WHITE, accent));
+      element = h('div', { style: root }, scrimLocal, bloqueFoto(sizeFor(880), WHITE, accent));
     } else {
-      element = h('div', { style: root }, scrimLocal, logoEsquina(logoFor('none')), textoBloque(sizeFor(880), WHITE, WHITE));
+      element = h('div', { style: root }, scrimLocal, bloqueFoto(sizeFor(880), WHITE, WHITE));
     }
 
     const fonts: any[] = [
