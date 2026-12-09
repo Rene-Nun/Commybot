@@ -5,9 +5,12 @@
 // de capacidades con parámetros. La variedad sale de combinar, no de enumerar.
 
 export type Transform = 'none' | 'upper' | 'lower' | 'capitalize';
+export type Alineacion = 'izq' | 'der' | 'centro';
+export type Decoracion = 'none' | 'subrayado' | 'tachado' | 'resaltado';
+export type Orientacion = 'horizontal' | 'vertical' | 'apilado';
 
-// Cada segmento es una unidad visual del titular. Mezclar pesos, tamaños y colores
-// dentro de un mismo titular es lo que da el "se ve diseñado".
+// Cada segmento es una unidad visual del titular. Mezclar pesos, tamaños, colores,
+// tipografías, rotaciones y decoraciones dentro de un titular es el "se ve diseñado".
 export type Segmento = {
   texto: string;
   peso?: number;        // 100..900 (fuente variable)
@@ -15,6 +18,11 @@ export type Segmento = {
   color?: string;       // hex, o 'acento' | 'neutro' para resolver en el render
   transform?: Transform;
   italic?: boolean;
+  fuente?: string;      // familia alternativa (mezclar tipografías)
+  rotacion?: number;    // grados
+  espaciado?: number;   // tracking (px)
+  decoracion?: Decoracion;
+  alineacion?: Alineacion; // override por segmento
 };
 
 export type Tratamiento =
@@ -45,9 +53,17 @@ export type ColorEstrategia = 'acento_marca' | 'neutro' | 'de_la_foto' | 'duoton
 
 export type LogoTratamiento = 'lockup' | 'esquina' | 'integrado' | 'marca_de_agua';
 
-// La especificación completa: las 8 dimensiones independientes.
+// La especificación completa: control tipográfico de bloque + 7 dimensiones.
 export type Especificacion = {
   titular: Segmento[];
+  // control tipográfico de bloque
+  alineacion: Alineacion;
+  interlineado: number;     // multiplicador (1 = normal)
+  espaciado_letras: number; // tracking global (px)
+  rotacion: number;         // grados del bloque
+  orientacion: Orientacion;
+  ancho_max: number;        // px, para el ajuste de línea
+  // dimensiones
   tratamiento: Tratamiento;
   capa: Capa;
   jerarquia: Jerarquia;
@@ -57,22 +73,23 @@ export type Especificacion = {
   logo: LogoTratamiento;
 };
 
-// Tamaño base por escala, sobre un lienzo de 1024 px.
 export const TAMANO_BASE: Record<Escala, number> = {
   dominante: 108,
   equilibrado: 72,
   discreto: 46,
 };
 
-// Combinatoria: 8 tratamientos x 3 capas x 4 jerarquías x 3 escalas x 6 posiciones
-// x 4 colores x 4 logos ~ 27k, antes de contar las variaciones dentro del titular.
-
-// Ejemplo ilustrativo (no copia nada): dos pesos en un titular, una palabra en acento.
 export const EJEMPLO: Especificacion = {
   titular: [
-    { texto: 'TUS TENIS', peso: 300, transform: 'upper' },
-    { texto: 'al 30%', peso: 900, color: 'acento', escala: 1.4 },
+    { texto: 'TUS TENIS', peso: 300, transform: 'upper', espaciado: 2 },
+    { texto: 'al 30%', peso: 900, color: 'acento', escala: 1.4, decoracion: 'resaltado' },
   ],
+  alineacion: 'izq',
+  interlineado: 1.0,
+  espaciado_letras: -1,
+  rotacion: -3,
+  orientacion: 'horizontal',
+  ancho_max: 780,
   tratamiento: 'sombra',
   capa: 'sobre_foto',
   jerarquia: 'contraste_peso',
