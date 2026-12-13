@@ -17,9 +17,11 @@ const INSTRUCCION = [
   'Propón 3 conceptos distintos entre sí. Cada uno describe UNA foto que se pueda tomar de verdad en ese negocio.',
   '',
   'Devuelve SOLO este JSON:',
-  '{"conceptos":[{"idea":"qué comunica y por qué funciona, una frase","emocion":"qué siente quien la ve, dos o tres palabras","escena":"la foto completa: lugar, luz, momento, lente, distancia y qué hace el producto o quién lo usa","composicion":"dónde queda el producto en el cuadro y en qué parte queda el aire libre para el texto","jerarquia":"qué línea del titular debe cargar el golpe y por qué"}]}',
+  '{"conceptos":[{"idea":"qué comunica y por qué funciona, una frase","emocion":"qué siente quien la ve, dos o tres palabras","escena":"la foto completa: lugar, luz, momento, lente, distancia y qué hace el producto o quién lo usa","composicion":"dónde queda el producto en el cuadro y en qué parte queda el aire libre para el texto","acomodo":"dónde está físicamente cada producto y qué hacen las manos o el cuerpo con él","jerarquia":"qué línea del titular debe cargar el golpe y por qué"}]}',
   '',
   'La escena la decides tú para ESTE negocio: concreta, real, fotografiable sin producción.',
+  'Cada producto se coloca donde una persona lo pondría de verdad: el suelo, una mesa, un estante, las dos manos.',
+  'Si aparece una persona, el encuadre se declara: cuerpo entero o medio cuerpo, con la cabeza dentro del cuadro o el corte a la altura del pecho.',
   'No escribas texto dentro de la imagen.',
 ].join('\n');
 
@@ -28,6 +30,7 @@ export type Concepto = {
   emocion: string;
   escena: string;
   composicion: string;
+  acomodo: string;
   jerarquia: string;
   novedad: number;
 };
@@ -59,6 +62,7 @@ function normalizar(crudos: unknown): Omit<Concepto, 'novedad'>[] {
       emocion: limpiar(o.emocion, 40),
       escena: limpiar(o.escena, 420),
       composicion: limpiar(o.composicion, 220),
+      acomodo: limpiar(o.acomodo, 200),
       jerarquia: limpiar(o.jerarquia, 160),
     };
     if (c.escena) salida.push(c);
