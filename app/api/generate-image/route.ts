@@ -131,6 +131,7 @@ export async function POST(req: Request) {
           palette,
           brief,
           anteriores: Array.isArray(body.anteriores) ? (body.anteriores as unknown[]).filter((x): x is string => typeof x === 'string') : [],
+          productos: listaProductos,
         });
         if (cs.length) {
           escena = cs[0].escena;
@@ -157,7 +158,16 @@ export async function POST(req: Request) {
     // el modelo dibuja literalmente cualquier línea que parezca un rótulo o una lista.
     // El nombre del negocio no entra al prompt: si aparece, el modelo lo escribe o lo
     // convierte en letrero, caja o logotipo. La marca se agrega después, en el compositor.
-    const designRules = `Fotografía publicitaria cuadrada 1:1, cámara profesional y luz creíble.\nLa escena: ${escenaFinal}.\n${composicion ? 'Composición: ' + composicion + '.\\n' : ''}El producto se ve exactamente como es, con su empaque y etiqueta originales, una sola vez en el cuadro y a su tamaño real${medida ? ' (' + medida + ')' : ''}.\nQueda una zona limpia de la foto donde después entra el texto.\nSin texto, sin letras, sin logotipos ni marcas de agua.\nLa paleta dominante es la del lugar; ${colors || 'los colores del negocio'} solo como acento.`;
+    // Cuántos productos distintos hay. Si el brief no lo dice, se asume uno:
+    // nunca inventar un segundo producto que no existe.
+    const listaProductos: string[] = brief && Array.isArray((brief as Record<string, unknown>).productos)
+      ? ((brief as Record<string, unknown>).productos as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 3)
+      : [];
+    const lineaProductos = listaProductos.length >= 2
+      ? 'Aparecen ' + listaProductos.length + ' productos distintos: ' + listaProductos.join('; ') + '. Cada uno se ve exactamente como es, con su empaque y etiqueta originales, a su tamaño real' + (medida ? ' (' + medida + ')' : '') + ', y cada uno aparece UNA sola vez en el cuadro. No repitas ninguno ni inventes un tercero.'
+      : 'El producto se ve exactamente como es, con su empaque y etiqueta originales, una sola vez en el cuadro y a su tamaño real' + (medida ? ' (' + medida + ')' : '') + '.';
+
+    const designRules = `Fotografía publicitaria cuadrada 1:1, cámara profesional y luz creíble.\nLa escena: ${escenaFinal}.\n${composicion ? 'Composición: ' + composicion + '.\\n' : ''}${lineaProductos}\nQueda una zona limpia de la foto donde después entra el texto.\nSin texto, sin letras, sin logotipos ni marcas de agua.\nLa paleta dominante es la del lugar; ${colors || 'los colores del negocio'} solo como acento.`;
 
     const prompt = hasImages
       ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, PRESERVANDO su empaque y etiquetas tal como son. No añadas texto nuevo.
