@@ -3,6 +3,7 @@ import { auth } from '@clerk/nextjs/server';
 import { createClient } from '@supabase/supabase-js';
 import { createElement } from 'react';
 import { ImageResponse } from 'next/og';
+import { luminancia } from '@/lib/evaluacion';
 
 export const runtime = 'edge';
 
@@ -168,7 +169,13 @@ export async function POST(req: Request) {
     ms.fonts = Date.now() - T0;
 
     const t = splitTitle(headline);
-    const longest = Math.max(t[0].length, (t[1] || '').length, 1);
+    // La línea que carga el dato (porcentaje, precio) es la dominante; si no hay
+    // dato, la última. El tamaño se calcula sobre esa línea, no sobre el promedio.
+    const tieneDato = (s?: string) => !!s && /(\d+\s*%|\$\s*\d+|\d{1,3}\s*pesos)/i.test(s);
+    const iDom = tieneDato(t[1]) ? 1 : tieneDato(t[0]) ? 0 : t.length - 1;
+    const dom = t[iDom] || '';
+    const seg = t.length > 1 ? (iDom === 0 ? t[1] : t[0]) : '';
+    const longest = Math.max(dom.length, 1);
     const bright = brightness(accent);
     const onAccent = bright > 150 ? INK : WHITE;
 
@@ -176,7 +183,12 @@ export async function POST(req: Request) {
     // posición (por la zona con menos detalle, si llega medida).
     const variant = Math.abs(Number(body.variant) || 0);
     const recurso: Recurso = RECURSOS[variant % RECURSOS.length];
-    const superficie: 'paper' | 'ink' | 'accent' = logoLum < 110 ? 'paper' : logoLum > 160 ? 'ink' : 'accent';
+    // Si no sabemos la luminancia del logo, la superficie se elige por la variante
+    // que de verdad vamos a dibujar: blanco pide fondo oscuro, tinta pide claro.
+    const superficie: 'paper' | 'ink' | 'accent' =
+      logoLum > 0
+        ? logoLum < 110 ? 'paper' : logoLum > 160 ? 'ink' : 'accent'
+        : logoWhite ? 'ink' : logoInk ? 'paper' : 'accent';
     const surfColor = superficie === 'paper' ? PAPER : superficie === 'ink' ? ONYX : accent;
     const textOn = superficie === 'paper' ? INK : superficie === 'ink' ? WHITE : onAccent;
     const arriba = zonas ? (zonas.arriba ?? 1) < (zonas.abajo ?? 1) : variant % 2 === 0;
@@ -221,12 +233,26 @@ export async function POST(req: Request) {
     };
 
     const sizeFor = (available: number) =>
-      Math.max(38, Math.min(48, Math.floor(available / longest / 0.56)));
+      Math.max(44, Math.min(118, Math.floor(available / longest / 0.52)));
 
-    const textNodes = (size: number, c1: string, c2: string) => [
-      h('div', { style: { display: 'flex', fontSize: size, fontWeight: 800, lineHeight: 1.06, letterSpacing: -1, color: c1 } }, t[0]),
-      t[1] ? h('div', { style: { display: 'flex', fontSize: size, fontWeight: 800, lineHeight: 1.06, letterSpacing: -1, color: c2 } }, t[1]) : null,
-    ];
+    const textNodes = (size: number, c1: string, c2: string) => {
+      const pares = [
+        { txt: t[0], dom: iDom === 0 },
+        ...(t[1] ? [{ txt: t[1], dom: iDom === 1 }] : []),
+      ];
+      return pares.map((p) =>
+        h('div', {
+          style: {
+            display: 'flex',
+            fontSize: Math.round(p.dom ? size : size * 0.6),
+            fontWeight: p.dom ? 900 : 500,
+            lineHeight: 0.98,
+            letterSpacing: -Math.round((p.dom ? size : size * 0.6) * 0.02),
+            color: p.dom ? c2 : c1,
+          },
+        }, p.txt)
+      );
+    };
 
     const scrimLocal = h('div', {
       style: {
@@ -261,7 +287,7 @@ export async function POST(req: Request) {
       const BAND_H = [64, 80, 96][variant % 3];
       const bandLogoW = logoW > 0 && logoH > 0 ? Math.min(BAND_H * 3, Math.round((logoW / logoH) * BAND_H)) : 220;
       const bandCol = 1024 - 112 - bandLogoW - 28;
-      const bandFont = Math.max(30, Math.min(48, Math.floor((bandCol * 2) / (0.52 * Math.max(headline.length, 1)))));
+      const bandFont = Math.max(34, Math.min(92, Math.floor((bandCol * 2) / (0.52 * Math.max(longest, 1)))));
       const col = h('div', { style: { display: 'flex', flexDirection: 'column' as const, gap: 4, flex: 1, alignItems: 'flex-start' } },
         ...textNodes(Math.min(bandFont, sizeFor(bandCol)), textOn, textOn));
       const lg = logoBox(BAND_H, BAND_H * 3, logoFor(superficie));
@@ -344,8 +370,19 @@ export async function POST(req: Request) {
     ms.expediente = Date.now() - T0;
     ms.total = Date.now() - T0;
 
+    const lumTxt = luminancia(textOn);
+    const lumFondo = luminancia(surfColor);
+    const cTexto = Math.round(((Math.max(lumTxt, lumFondo) + 0.05) / (Math.min(lumTxt, lumFondo) + 0.05)) * 100) / 100;
+
     return NextResponse.json({
       image: `data:image/png;base64,${arrayBufferToBase64(buf)}`,
+      diagnostico: {
+        dominante_px: Math.round(sizeFor(880)),
+        secundaria_px: seg ? Math.round(sizeFor(880) * 0.6) : 0,
+        contraste_texto: cTexto,
+        superficie,
+        logo: superficie === 'paper' ? 'ink' : superficie === 'ink' ? 'white' : onAccent === INK ? 'ink' : 'white',
+      },
       ms,
       expediente: expedienteUrl,
       bg_url: bgUrl,
