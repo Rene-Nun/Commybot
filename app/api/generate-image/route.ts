@@ -98,6 +98,11 @@ export async function POST(req: Request) {
     // El brief dice QUE ES el producto. La escena se sortea entre TODAS las compatibles
     // (nunca menos de ocho) y solo se prefiere la que comparte palabras con el lugar real.
     const brief = body.brief && typeof body.brief === 'object' ? body.brief : null;
+    // Cuántos productos distintos hay. Si el brief no lo dice, se asume uno:
+    // nunca inventar un segundo producto que no existe.
+    const listaProductos: string[] = brief && Array.isArray((brief as Record<string, unknown>).productos)
+      ? ((brief as Record<string, unknown>).productos as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 3)
+      : [];
     const cat = String(brief?.cat || 'general');
     const compat = ART.filter((a) => a.t.includes(cat));
     const pool = compat.length >= 8 ? compat : ART;
@@ -158,11 +163,6 @@ export async function POST(req: Request) {
     // el modelo dibuja literalmente cualquier línea que parezca un rótulo o una lista.
     // El nombre del negocio no entra al prompt: si aparece, el modelo lo escribe o lo
     // convierte en letrero, caja o logotipo. La marca se agrega después, en el compositor.
-    // Cuántos productos distintos hay. Si el brief no lo dice, se asume uno:
-    // nunca inventar un segundo producto que no existe.
-    const listaProductos: string[] = brief && Array.isArray((brief as Record<string, unknown>).productos)
-      ? ((brief as Record<string, unknown>).productos as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 3)
-      : [];
     const lineaProductos = listaProductos.length >= 2
       ? 'Aparecen ' + listaProductos.length + ' productos distintos: ' + listaProductos.join('; ') + '. Cada uno se ve exactamente como es, con su empaque y etiqueta originales, a su tamaño real' + (medida ? ' (' + medida + ')' : '') + ', y cada uno aparece UNA sola vez en el cuadro. No repitas ninguno ni inventes un tercero.'
       : 'El producto se ve exactamente como es, con su empaque y etiqueta originales, una sola vez en el cuadro y a su tamaño real' + (medida ? ' (' + medida + ')' : '') + '.';
