@@ -103,6 +103,9 @@ export async function POST(req: Request) {
     const listaProductos: string[] = brief && Array.isArray((brief as Record<string, unknown>).productos)
       ? ((brief as Record<string, unknown>).productos as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 3)
       : [];
+    const listaMedidas: string[] = brief && Array.isArray((brief as Record<string, unknown>).medidas)
+      ? ((brief as Record<string, unknown>).medidas as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 3)
+      : [];
     const cat = String(brief?.cat || 'general');
     const compat = ART.filter((a) => a.t.includes(cat));
     const pool = compat.length >= 8 ? compat : ART;
@@ -164,8 +167,8 @@ export async function POST(req: Request) {
     // El nombre del negocio no entra al prompt: si aparece, el modelo lo escribe o lo
     // convierte en letrero, caja o logotipo. La marca se agrega después, en el compositor.
     const lineaProductos = listaProductos.length >= 2
-      ? 'Aparecen ' + listaProductos.length + ' productos distintos: ' + listaProductos.join('; ') + '. Cada uno se ve exactamente como es, con su empaque y etiqueta originales, a su tamaño real' + (medida ? ' (' + medida + ')' : '') + ', y cada uno aparece UNA sola vez en el cuadro. No repitas ninguno ni inventes un tercero.'
-      : 'El producto se ve exactamente como es, con su empaque y etiqueta originales, una sola vez en el cuadro y a su tamaño real' + (medida ? ' (' + medida + ')' : '') + '.';
+      ? 'Aparecen ' + listaProductos.length + ' productos distintos: ' + listaProductos.map((p, i) => p + (listaMedidas[i] ? ' (' + listaMedidas[i] + ')' : '')).join('; ') + '. Cada uno se ve exactamente como es, con su empaque y etiqueta originales, a su tamaño real, y cada uno aparece UNA sola vez en el cuadro. No repitas ninguno ni inventes un tercero.'
+      : 'El producto se ve exactamente como es, con su empaque y etiqueta originales, una sola vez en el cuadro y a su tamaño real' + ((listaMedidas[0] || medida) ? ' (' + (listaMedidas[0] || medida) + ')' : '') + '.';
 
     const designRules = `Fotografía publicitaria cuadrada 1:1, cámara profesional y luz creíble.\nLa escena: ${escenaFinal}.\n${composicion ? 'Composición: ' + composicion + '.\\n' : ''}${lineaProductos}\nQueda una zona limpia de la foto donde después entra el texto.\nSin texto, sin letras, sin logotipos ni marcas de agua.\nLa paleta dominante es la del lugar; ${colors || 'los colores del negocio'} solo como acento.`;
 
