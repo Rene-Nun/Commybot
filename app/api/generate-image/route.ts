@@ -172,7 +172,7 @@ export async function POST(req: Request) {
       ? 'Aparecen ' + listaProductos.length + ' productos distintos: ' + listaProductos.map((p, i) => p + (listaMedidas[i] ? ' (' + listaMedidas[i] + ')' : '')).join('; ') + '. Cada uno se ve exactamente como es, con su empaque y etiqueta originales, a su tamaño real, y cada uno aparece UNA sola vez en el cuadro. No repitas ninguno ni inventes un tercero.'
       : 'El producto se ve exactamente como es, con su empaque y etiqueta originales, una sola vez en el cuadro y a su tamaño real' + ((listaMedidas[0] || medida) ? ' (' + (listaMedidas[0] || medida) + ')' : '') + '.';
 
-    const designRules = `Fotografía publicitaria cuadrada 1:1, cámara profesional y luz creíble.\nLa escena: ${escenaFinal}.\n${composicion ? 'Composición: ' + composicion + '.\\n' : ''}${lineaProductos}\nQueda una zona limpia de la foto donde después entra el texto.\nSin texto, sin letras, sin logotipos ni marcas de agua.\nLa paleta dominante es la del lugar; ${colors || 'los colores del negocio'} solo como acento.`;
+    const designRules = `Fotografía publicitaria cuadrada 1:1, cámara profesional y luz creíble.\nLa escena: ${escenaFinal}.\n${composicion ? 'Composición: ' + composicion + '.\\n' : ''}${acomodo ? 'Acomodo: ' + acomodo + '. ' : ''}${lineaProductos}\nQueda una zona limpia de la foto donde después entra el texto.\nSin texto, sin letras, sin logotipos ni marcas de agua.\nLa paleta dominante es la del lugar; ${colors || 'los colores del negocio'} solo como acento.`;
 
     const prompt = hasImages
       ? `Usa las imágenes de referencia del producto como elemento principal. Integra el producto de forma natural y realista, PRESERVANDO su empaque y etiquetas tal como son. No añadas texto nuevo.
