@@ -127,6 +127,7 @@ export async function POST(req: Request) {
     // La escena la escribe el director con visión. Si no llega, se usa el sorteo viejo.
     let escena = String(body.escena || '').trim().slice(0, 600);
     let composicion = String(body.composicion || '').trim().slice(0, 300);
+    let acomodo = String(body.acomodo || '').trim().slice(0, 240);
 
     if (!escena && images.length) {
       try {
@@ -144,6 +145,7 @@ export async function POST(req: Request) {
         if (cs.length) {
           escena = cs[0].escena;
           composicion = cs[0].composicion;
+          acomodo = cs[0].acomodo || '';
         }
       } catch {
         // sin director: se usa el respaldo de siempre
