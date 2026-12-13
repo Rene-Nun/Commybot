@@ -12,7 +12,7 @@ const MODELS = ['qwen3-vl-plus', 'qwen-vl-max'];
 const INSTRUCCION = `Eres director de arte. Mira estas fotos del producto real de un negocio pequeño mexicano y describe el producto para que otro sistema pueda fotografiar la escena correcta.
 
 Devuelve SOLO este JSON, sin markdown ni explicaciones:
-{"cat":"comida|moda|cuidado|hogar|servicio|general","productos":["nombre corto de cada producto DISTINTO que aparece"],"que_es":"qué producto es, máximo 10 palabras","publico":"a quién le compra esto, máximo 10 palabras","lugar":"un lugar real y común en México donde este producto existe, máximo 10 palabras","luz":"la luz que corresponde a ese lugar y momento, máximo 8 palabras","detalle":"un rasgo físico que hay que respetar del empaque, color o material, máximo 12 palabras","medida":"tamaño real aproximado del producto en centímetros, máximo 12 palabras","evitar":"algo que NO debe aparecer en la foto, máximo 10 palabras"}
+{"cat":"comida|moda|cuidado|hogar|servicio|general","productos":["nombre corto de cada producto DISTINTO que aparece"],"que_es":"qué producto es, máximo 10 palabras","publico":"a quién le compra esto, máximo 10 palabras","lugar":"un lugar real y común en México donde este producto existe, máximo 10 palabras","luz":"la luz que corresponde a ese lugar y momento, máximo 8 palabras","detalle":"un rasgo físico que hay que respetar del empaque, color o material, máximo 12 palabras","medidas":["tamaño real del producto 1 en centímetros"],"evitar":"algo que NO debe aparecer en la foto, máximo 10 palabras"}
 
 Reglas de cat:
 - comida: alimentos, bebidas, abarrotes, cereal, dulces, panadería, botanas, carnes, lácteos.
@@ -23,7 +23,7 @@ Reglas de cat:
 - general: solo si de verdad no puedes decidir.
 - cat es del PRODUCTO que se ve en las fotos, no del giro que te digan.
 - productos: un nombre corto por cada producto DISTINTO que aparece. Dos modelos distintos son dos. Dos fotos del mismo producto son uno.
-- medida: da tu mejor estimación del tamaño físico en centímetros (ej. una caja de cereal de 30 cm de alto, un frasco de 12 cm). Es el ancla de escala de la escena.
+- medidas: una medida por cada producto de la lista "productos", en el MISMO orden. Tu mejor estimación del tamaño físico en centímetros (ej. una caja de cereal de 30 cm de alto, un frasco de 12 cm). Es el ancla de escala de la escena.
 
 No inventes marca ni texto. Si una foto está borrosa, describe lo que sí se ve.`;
 
@@ -73,7 +73,8 @@ export async function POST(req: Request) {
         const cats = ['comida', 'moda', 'cuidado', 'hogar', 'servicio', 'general'];
         if (brief && cats.includes(brief.cat)) {
           const productos = Array.isArray(brief.productos) ? brief.productos.filter((x: unknown) => typeof x === 'string' && x.trim()).slice(0, 3) : [];
-          return NextResponse.json({ brief: { ...brief, productos } });
+          const medidas = Array.isArray(brief.medidas) ? brief.medidas.filter((x: unknown) => typeof x === 'string' && x.trim()).slice(0, 3) : [];
+          return NextResponse.json({ brief: { ...brief, productos, medidas: medidas.slice(0, Math.max(1, productos.length)) } });
         }
       } catch {
         // siguiente modelo
