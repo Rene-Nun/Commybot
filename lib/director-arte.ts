@@ -21,6 +21,7 @@ const INSTRUCCION = [
   '',
   'La escena la decides tú para ESTE negocio: concreta, real, fotografiable sin producción.',
   'Cada producto se coloca donde una persona lo pondría de verdad: el suelo, una mesa, un estante, las dos manos.',
+  'Con dos o más productos distintos, el acomodo natural es juntos sobre una superficie o uno en cada mano; repartidos en el cuerpo de una sola persona no ocurre.',
   'Si aparece una persona, el encuadre se declara: cuerpo entero o medio cuerpo, con la cabeza dentro del cuadro o el corte a la altura del pecho.',
   'No escribas texto dentro de la imagen.',
 ].join('\n');
