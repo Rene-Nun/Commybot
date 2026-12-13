@@ -41,6 +41,7 @@ export type Entrada = {
   palette?: string[];
   brief?: unknown;
   anteriores?: string[];
+  productos?: string[];
 };
 
 function limpiar(v: unknown, max: number): string {
@@ -126,6 +127,7 @@ export async function conceptos(e: Entrada): Promise<Concepto[]> {
     e.giro ? 'Giro: ' + e.giro : '',
     e.tono ? 'Tono de la marca: ' + e.tono : '',
     e.palette && e.palette.length ? 'Paleta de la marca: ' + e.palette.join(', ') : '',
+    e.productos && e.productos.length > 1 ? 'En las fotos hay ' + e.productos.length + ' productos distintos y la escena los incluye a todos: ' + e.productos.join(', ') : '',
     e.brief ? 'Lo que se sabe del producto: ' + JSON.stringify(e.brief).slice(0, 600) : '',
   ].filter(Boolean).join('\n');
 
