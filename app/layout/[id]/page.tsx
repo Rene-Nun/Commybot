@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { CSSProperties } from 'react';
 
-type Meta = { id: string; nombre: string; textos: string[] };
+type Meta = { id: string; nombre: string; textos: string[]; ejemplos?: Record<string, string> };
 
 function leer(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -29,14 +29,6 @@ const campo: CSSProperties = {
   boxSizing: 'border-box',
 };
 
-const EJEMPLO: Record<string, Record<string, string>> = {
-  expectativa: {
-    frase_inicial: 'Lo que vi…',
-    remate: 'Lo que tomé',
-    descripcion: 'Enchiladas Suizas 3 pzas.',
-  },
-};
-
 export default function Page() {
   const params = useParams();
   const router = useRouter();
@@ -58,7 +50,7 @@ export default function Page() {
         setMeta(lista);
         const m = lista.find((x) => x.id === id);
         if (m) {
-          const base = EJEMPLO[m.id] || {};
+          const base = m.ejemplos || {};
           const t: Record<string, string> = {};
           for (const z of m.textos) t[z] = base[z] || '';
           setTextos(t);
