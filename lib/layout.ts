@@ -25,8 +25,11 @@ export type ZonaTexto = {
   opcional?: boolean;
 };
 
+export type Variante = { id: string; nombre?: string; cambios: Record<string, any> };
+
 export type Layout = {
   id: string;
+  variantes?: Variante[];
   ejemplos?: Record<string, string>;
   nombre: string;
   lienzo: { ancho: number; alto: number };
@@ -80,7 +83,40 @@ export const CELEBRACION_02: Layout = {
     producto: { x: 11.9, y: 43.2, w: 73.3, h: 40 },
     logo: { x: 18.7, y: 7.2, w: 24, h: 17.7 },
   },
+  variantes: [
+    { id: 'espejo_logo_titular', nombre: 'Logo a la derecha, titular a la izquierda', cambios: {
+      'zonas.logo.x': 57.3,
+      'zonas.textos.frase_gancho.x': 16.7,
+    } },
+    { id: 'descripcion_izquierda', nombre: 'Descripción abajo a la izquierda', cambios: {
+      'zonas.textos.descripcion.ancla': 'abajo_izquierda',
+      'zonas.textos.descripcion.angulo': 30,
+      'zonas.textos.descripcion.dx': 13,
+      'zonas.textos.descripcion.dy': -10.5,
+    } },
+    { id: 'sin_subtitulo', nombre: 'Sin subtítulo', cambios: {
+      'zonas.textos.subtitulo': null,
+    } },
+  ],
 };
+
+export function aplicarVariante(layout: Layout, id?: string): { layout: Layout; aplicada: string | null } {
+  if (!id) return { layout, aplicada: null };
+  const v = (layout.variantes || []).find((x) => x.id === id);
+  if (!v) return { layout, aplicada: null };
+  const copia: any = JSON.parse(JSON.stringify(layout));
+  for (const ruta of Object.keys(v.cambios)) {
+    const partes = ruta.split('.');
+    let obj = copia;
+    for (let i = 0; i < partes.length - 1; i++) obj = obj ? obj[partes[i]] : undefined;
+    if (!obj) continue;
+    const ult = partes[partes.length - 1];
+    const val = v.cambios[ruta];
+    if (val === null) delete obj[ult];
+    else obj[ult] = val;
+  }
+  return { layout: copia as Layout, aplicada: v.id };
+}
 
 export const LAYOUTS: Record<string, Layout> = {
   expectativa: EXPECTATIVA,
@@ -196,6 +232,7 @@ export type Medida = {
 
 export type Reporte = {
   layout: string;
+  variante: string | null;
   lienzo: { ancho: number; alto: number };
   textos: Medida[];
   marco: { x: number; y: number; w: number; h: number } | null;
@@ -210,8 +247,9 @@ export async function renderLayout(input: {
   logo?: string;
   textos: Record<string, string>;
   acento?: string;
+  variante?: string;
 }): Promise<{ png: Buffer; reporte: Reporte }> {
-  const L = input.layout;
+  const { layout: L, aplicada } = aplicarVariante(input.layout, input.variante);
   const W = L.lienzo.ancho;
   const H = L.lienzo.alto;
   const acento = input.acento || L.acento || '#E11D48';
@@ -471,6 +509,7 @@ export async function renderLayout(input: {
     png: canvas.toBuffer('image/png'),
     reporte: {
       layout: L.id,
+      variante: aplicada,
       lienzo: { ancho: W, alto: H },
       textos: medidas,
       marco: marco ? { x: Math.round(marco.x), y: Math.round(marco.y), w: Math.round(marco.w), h: Math.round(marco.h) } : null,
