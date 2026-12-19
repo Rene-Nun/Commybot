@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { CSSProperties } from 'react';
 
-type Meta = { id: string; nombre: string; textos: string[]; ejemplos?: Record<string, string> };
+type Meta = { id: string; nombre: string; textos: string[]; ejemplos?: Record<string, string>; variantes?: { id: string; nombre: string }[] };
 
 function leer(file: File, maxLado: number, tipo: string, calidad: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -51,6 +51,7 @@ export default function Page() {
   const id = String(params?.id || '');
   const [meta, setMeta] = useState<Meta[]>([]);
   const [textos, setTextos] = useState<Record<string, string>>({});
+  const [variante, setVariante] = useState('');
   const [foto, setFoto] = useState('');
   const [logo, setLogo] = useState('');
   const [out, setOut] = useState('');
@@ -70,6 +71,7 @@ export default function Page() {
           const t: Record<string, string> = {};
           for (const z of m.textos) t[z] = base[z] || '';
           setTextos(t);
+          setVariante('');
         }
       })
       .catch(() => {});
@@ -86,7 +88,7 @@ export default function Page() {
       const res = await fetch('/api/layout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layout: id, foto, logo: logo || undefined, textos }),
+        body: JSON.stringify({ layout: id, foto, logo: logo || undefined, textos, variante: variante || undefined }),
       });
       const cuerpo = await res.text();
       let j: any;
@@ -117,6 +119,19 @@ export default function Page() {
         ))}
         {!actual ? <option value={id}>{id}</option> : null}
       </select>
+
+      {actual && actual.variantes && actual.variantes.length ? (
+        <>
+          <label style={{ fontSize: 13, fontWeight: 600 }}>Variante</label>
+          <select style={{ ...campo, marginBottom: 10 }} value={variante}
+            onChange={(e) => setVariante(e.target.value)}>
+            <option value="">Sin variante</option>
+            {actual.variantes.map((v) => (
+              <option key={v.id} value={v.id}>{v.nombre}</option>
+            ))}
+          </select>
+        </>
+      ) : null}
 
       <label style={{ fontSize: 13, fontWeight: 600 }}>Foto (escena sin texto)</label>
       <input style={{ ...campo, marginBottom: 10 }} type="file" accept="image/*"
