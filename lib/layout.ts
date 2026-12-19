@@ -74,7 +74,7 @@ export const CELEBRACION_02: Layout = {
     textos: {
       frase_gancho: { x: 46.7, y: 5.2, w: 36.6, h: 20.4, rol: 'dominante', tamano: 8, min: 4, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', max_lineas: 3, max_caracteres: 36 },
       subtitulo: { x: 12.3, y: 29.7, w: 74, h: 4.9, rol: 'secundaria', tamano: 4.6, min: 3, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: 'acento', max_lineas: 1, max_caracteres: 40 },
-      descripcion: { ancla: 'abajo_derecha', angulo: -30, w: 17, rol: 'apoyo', tamano: 2.6, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30 },
+      descripcion: { ancla: 'abajo_derecha', angulo: -30, dy: -6, w: 17, rol: 'apoyo', tamano: 2.6, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30 },
       legales: { x: 13, y: 91.5, w: 74, h: 4.7, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#FFFFFF', max_lineas: 2, opcional: true },
     },
     producto: { x: 11.9, y: 43.2, w: 73.3, h: 40 },
@@ -412,7 +412,13 @@ export async function renderLayout(input: {
       ctx.fillStyle = color;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      for (let i = 0; i < lineas.length; i++) ctx.fillText(lineas[i], x, y0 + px * 0.85 + i * altoLinea);
+      for (let i = 0; i < lineas.length; i++) {
+        const wl = ctx.measureText(lineas[i]).width;
+        let xl = x0;
+        if (z.alineacion === 'centro') xl = x0 + (anchoZona - wl) / 2;
+        else if (z.alineacion === 'der') xl = x0 + anchoZona - wl;
+        ctx.fillText(lineas[i], xl, y0 + px * 0.85 + i * altoLinea);
+      }
       caja = { x, y: y0, w: wTxt, h: altoTxt };
     }
 
