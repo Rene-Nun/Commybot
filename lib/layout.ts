@@ -15,6 +15,7 @@ export type ZonaTexto = {
   peso?: number;
   color?: string;
   angulo?: number;
+  curva?: number;
   ancla?: 'abajo_izquierda';
 };
 
@@ -39,8 +40,8 @@ export const EXPECTATIVA: Layout = {
   zonas: {
     textos: {
       frase_inicial: { x: 10, y: 5.5, w: 60, rol: 'secundaria', tamano: 6, min: 3.5, alineacion: 'izq', peso: 600, color: '#FFFFFF' },
-      remate: { x: 35.5, y: 20, w: 55, rol: 'dominante', tamano: 7.5, min: 4, alineacion: 'centro', peso: 800, color: '#FFFFFF' },
-      descripcion: { ancla: 'abajo_izquierda', angulo: 30, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: '#FFFFFF' },
+      remate: { x: 22.5, y: 20, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: '#FFFFFF' },
+      descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: 16, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: '#FFFFFF' },
     },
     producto: { x: 31.5, y: 30, w: 40, h: 43 },
     marco: { margen: 1.6, grosor: 0.7, radio: 4, color: '#FFFFFF' },
@@ -254,11 +255,38 @@ export async function renderLayout(input: {
       ctx.rotate(g);
       ponerFont();
       ctx.fillStyle = color;
-      ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(lineas[0], 0, 0);
+
+      if (z.curva) {
+        const signo = z.curva >= 0 ? 1 : -1;
+        const total = (Math.abs(z.curva) * Math.PI) / 180;
+        for (let li = 0; li < lineas.length; li++) {
+          const ln = lineas[li];
+          const wLn = ctx.measureText(ln).width;
+          const R = wLn / Math.max(total, 0.001);
+          const cx = wTxt / 2;
+          const baseY = li * altoLinea;
+          let ac = -wLn / 2;
+          for (const ch of Array.from(ln)) {
+            const cw = ctx.measureText(ch).width;
+            const ang = (ac + cw / 2) / R;
+            const x = cx + R * Math.sin(ang);
+            const y = baseY + signo * R * (1 - Math.cos(ang));
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(signo > 0 ? ang : -ang);
+            ctx.textAlign = 'center';
+            ctx.fillText(ch, 0, 0);
+            ctx.restore();
+            ac += cw;
+          }
+        }
+      } else {
+        ctx.textAlign = 'left';
+        for (let i = 0; i < lineas.length; i++) ctx.fillText(lineas[i], 0, i * altoLinea);
+      }
       ctx.restore();
-      caja = { x: sx, y: Math.min(sy, sy + wTxt * su) - px * 0.2, w: wTxt * cu + px * Math.abs(su) + 4, h: wTxt * su + px * 1.1 };
+      caja = { x: sx, y: Math.min(sy, sy + wTxt * su) - px * 0.2, w: wTxt * cu + px * Math.abs(su) + 4, h: wTxt * su + altoTxt + px * 0.2 };
     } else {
       const x0 = ((z.x ?? 0) / 100) * W;
       const y0 = ((z.y ?? 0) / 100) * H;
