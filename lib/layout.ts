@@ -16,6 +16,8 @@ export type ZonaTexto = {
   color?: string;
   angulo?: number;
   curva?: number;
+  dx?: number;
+  dy?: number;
   ancla?: 'abajo_izquierda';
 };
 
@@ -41,7 +43,7 @@ export const EXPECTATIVA: Layout = {
     textos: {
       frase_inicial: { x: 10, y: 5.5, w: 60, rol: 'secundaria', tamano: 6, min: 3.5, alineacion: 'izq', peso: 600, color: '#FFFFFF' },
       remate: { x: 22.5, y: 20, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: '#FFFFFF' },
-      descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: 16, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: '#FFFFFF' },
+      descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: -16, dx: -2, dy: -5, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: '#FFFFFF' },
     },
     producto: { x: 31.5, y: 30, w: 40, h: 43 },
     marco: { margen: 1.6, grosor: 0.7, radio: 4, color: '#FFFFFF' },
@@ -246,8 +248,8 @@ export async function renderLayout(input: {
       const g = (z.angulo * Math.PI) / 180;
       const cu = Math.cos(g);
       const su = Math.sin(g);
-      const ax = marco.x - (mz.grosor / 100) * W;
-      const ay = marco.y + marco.h;
+      const ax = marco.x - (mz.grosor / 100) * W + ((z.dx ?? 0) / 100) * W;
+      const ay = marco.y + marco.h + ((z.dy ?? 0) / 100) * H;
       const sx = ax - wTxt * cu;
       const sy = ay - wTxt * su;
       ctx.save();
