@@ -12,6 +12,7 @@ export async function GET() {
     medidas: l.lienzo,
     ejemplos: l.ejemplos || {},
     variantes: (l.variantes || []).map((v) => ({ id: v.id, nombre: v.nombre || v.id })),
+    prueba: l.prueba || null,
   }));
   return NextResponse.json({ layouts });
 }
@@ -30,6 +31,10 @@ export async function POST(req: Request) {
       logo: typeof body.logo === 'string' && body.logo ? body.logo : undefined,
       textos,
       variante: typeof body.variante === 'string' && body.variante ? body.variante : undefined,
+      paleta: Array.isArray(body.paleta) ? body.paleta.map(String) : typeof body.paleta === 'string' && body.paleta.trim() ? body.paleta : undefined,
+      fuentes: body.fuentes && typeof body.fuentes === 'object' ? body.fuentes : undefined,
+      tono: typeof body.tono === 'string' && body.tono ? body.tono : undefined,
+      familia_marca: typeof body.familia_marca === 'string' && body.familia_marca ? body.familia_marca : undefined,
     });
     if (body.sin_imagen) return NextResponse.json({ reporte: out.reporte });
     return NextResponse.json({
