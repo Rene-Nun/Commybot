@@ -10,6 +10,7 @@ export async function GET() {
     nombre: l.nombre,
     textos: Object.keys(l.zonas.textos),
     medidas: l.lienzo,
+    ejemplos: l.ejemplos || {},
   }));
   return NextResponse.json({ layouts });
 }
