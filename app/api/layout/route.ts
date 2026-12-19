@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
 import { renderLayout, LAYOUTS, EXPECTATIVA } from '@/lib/layout';
 
 export const runtime = 'nodejs';
@@ -7,9 +6,6 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
-    const { userId } = await auth();
-    if (!userId) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
-
     const body = await req.json();
     const layout = LAYOUTS[String(body.layout || 'expectativa')] || EXPECTATIVA;
     if (!body.foto || typeof body.foto !== 'string') {
