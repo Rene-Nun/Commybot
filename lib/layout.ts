@@ -91,7 +91,7 @@ export const CELEBRACION_02: Layout = {
     { id: 'descripcion_izquierda', nombre: 'Descripción abajo a la izquierda', cambios: {
       'zonas.textos.descripcion.ancla': 'abajo_izquierda',
       'zonas.textos.descripcion.angulo': 30,
-      'zonas.textos.descripcion.dx': 13,
+      'zonas.textos.descripcion.dx': 15,
       'zonas.textos.descripcion.dy': -10.5,
     } },
     { id: 'sin_subtitulo', nombre: 'Sin subtítulo', cambios: {
