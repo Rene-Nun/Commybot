@@ -302,24 +302,42 @@ export async function renderLayout(input: {
     const pxMin = ((z.min ?? z.tamano * 0.6) / 100) * W;
 
     const ponerFont = () => { ctx.font = peso + ' ' + Math.round(px) + 'px "' + ft + '"'; };
+    const palabras = txt.split(/\s+/);
+    const maxL = Math.max(1, z.max_lineas ?? 2);
+    const medir = (ls: string[]): number => {
+      let m = 0;
+      for (const ln of ls) {
+        const wl = ctx.measureText(ln).width;
+        if (wl > m) m = wl;
+      }
+      return m;
+    };
+
     ponerFont();
     let wTxt = ctx.measureText(txt).width;
     let lineas: string[] = [txt];
-
-    while (wTxt > anchoZona && px > pxMin) {
-      px -= 1;
-      ponerFont();
-      wTxt = ctx.measureText(txt).width;
-    }
     if (wTxt > anchoZona) {
-      const palabras = txt.split(/\s+/);
-      const maxL = Math.max(1, z.max_lineas ?? 2);
-      lineas = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
-      ponerFont();
-      wTxt = 0;
-      for (const ln of lineas) {
-        const wl = ctx.measureText(ln).width;
-        if (wl > wTxt) wTxt = wl;
+      let hecho = false;
+      for (;;) {
+        const w1 = ctx.measureText(txt).width;
+        if (w1 <= anchoZona) { lineas = [txt]; wTxt = w1; hecho = true; break; }
+        if (maxL > 1 && palabras.length > 1) {
+          const c = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
+          const wc = medir(c);
+          if (wc <= anchoZona) { lineas = c; wTxt = wc; hecho = true; break; }
+        }
+        if (px <= pxMin) break;
+        px -= 1;
+        ponerFont();
+      }
+      if (!hecho) {
+        ponerFont();
+        if (maxL > 1 && palabras.length > 1) {
+          lineas = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
+          wTxt = medir(lineas);
+        } else {
+          wTxt = ctx.measureText(txt).width;
+        }
       }
     }
 
@@ -375,7 +393,15 @@ export async function renderLayout(input: {
         for (let i = 0; i < lineas.length; i++) ctx.fillText(lineas[i], 0, i * altoLinea);
       }
       ctx.restore();
-      caja = { x: sx, y: Math.min(sy, sy + wTxt * su) - px * 0.2, w: wTxt * cu + px * Math.abs(su) + 4, h: wTxt * su + altoTxt + px * 0.2 };
+      const ys = -0.8 * px;
+      const ye = (lineas.length - 1) * altoLinea + 0.25 * px;
+      const puntos: number[][] = [];
+      for (const xl of [0, wTxt]) for (const yl of [ys, ye]) puntos.push([sx + xl * cu - yl * su, sy + xl * su + yl * cu]);
+      const xs = puntos.map((p) => p[0]);
+      const ys2 = puntos.map((p) => p[1]);
+      const bx = Math.min(...xs);
+      const by = Math.min(...ys2);
+      caja = { x: bx, y: by, w: Math.max(...xs) - bx, h: Math.max(...ys2) - by };
     } else {
       const x0 = ((z.x ?? 0) / 100) * W;
       const y0 = ((z.y ?? 0) / 100) * H;
