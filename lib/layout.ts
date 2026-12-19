@@ -416,31 +416,47 @@ export async function renderLayout(input: {
       return m;
     };
 
-    ponerFont();
-    let wTxt = ctx.measureText(txt).width;
-    let lineas: string[] = [txt];
-    if (wTxt > anchoZona) {
-      let hecho = false;
-      for (;;) {
-        const w1 = ctx.measureText(txt).width;
-        if (w1 <= anchoZona) { lineas = [txt]; wTxt = w1; hecho = true; break; }
-        if (maxL > 1 && palabras.length > 1) {
-          const c = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
-          const wc = medir(c);
-          if (wc <= anchoZona) { lineas = c; wTxt = wc; hecho = true; break; }
+    const ajustar = (): { wTxt: number; lineas: string[] } => {
+      ponerFont();
+      let w = ctx.measureText(txt).width;
+      let ls: string[] = [txt];
+      if (w > anchoZona) {
+        let hecho = false;
+        for (;;) {
+          const w1 = ctx.measureText(txt).width;
+          if (w1 <= anchoZona) { ls = [txt]; w = w1; hecho = true; break; }
+          if (maxL > 1 && palabras.length > 1) {
+            const c = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
+            const wc = medir(c);
+            if (wc <= anchoZona) { ls = c; w = wc; hecho = true; break; }
+          }
+          if (px <= pxMin) break;
+          px -= 1;
+          ponerFont();
         }
-        if (px <= pxMin) break;
-        px -= 1;
-        ponerFont();
+        if (!hecho) {
+          ponerFont();
+          if (maxL > 1 && palabras.length > 1) {
+            ls = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
+            w = medir(ls);
+          } else {
+            w = ctx.measureText(txt).width;
+          }
+        }
       }
-      if (!hecho) {
-        ponerFont();
-        if (maxL > 1 && palabras.length > 1) {
-          lineas = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
-          wTxt = medir(lineas);
-        } else {
-          wTxt = ctx.measureText(txt).width;
-        }
+      return { wTxt: w, lineas: ls };
+    };
+
+    let res = ajustar();
+    let wTxt = res.wTxt;
+    let lineas = res.lineas;
+    if (z.h) {
+      const hMax = (z.h / 100) * H + 2;
+      while (px > pxMin && lineas.length * px * 1.05 > hMax) {
+        px -= 1;
+        res = ajustar();
+        wTxt = res.wTxt;
+        lineas = res.lineas;
       }
     }
 
