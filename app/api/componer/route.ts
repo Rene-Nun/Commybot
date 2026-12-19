@@ -146,10 +146,24 @@ export async function POST(req: Request) {
     const L: Layout = LAYOUTS[pieza.layout];
     const anguloReq = L.angulo_camara || 'picado_suave';
 
-    // 2) Analisis de la foto del producto contra lo que el layout necesita
-    const tAnalisis = Date.now();
-    const analisis = await analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: anguloReq });
-    tiempos.analisis_ms = Date.now() - tAnalisis;
+    // 2) Analisis de la foto del producto y direccion de escena, en paralelo (miran la misma foto)
+    const tVision = Date.now();
+    conteo.direccion_llamada += 1;
+    const [analisis, csConceptos] = await Promise.all([
+      analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: anguloReq }),
+      conceptos({
+        key: DASHSCOPE_API_KEY,
+        images: [foto],
+        contexto,
+        giro: String(body.giro || ''),
+        tono: String(body.tono || ''),
+        palette: paleta,
+        brief: body.brief || null,
+        productos: [],
+      }).catch(() => []),
+    ]);
+    tiempos.analisis_ms = Date.now() - tVision;
+    tiempos.direccion_ms = Date.now() - tVision;
     if (analisis.ok) {
       conteo.vl_llamadas += 1;
       conteo.vl_tokens_entrada += analisis.uso.prompt_tokens;
@@ -163,26 +177,8 @@ export async function POST(req: Request) {
     const mejorada = await recortarYMejorar(foto, analisis.caja);
     tiempos.recorte_ms = Date.now() - tRecorte;
 
-    // Direccion de escena con vision (tolerante a fallo); el contrato del layout manda despues
-    let escena = '';
-    const tDir = Date.now();
-    try {
-      conteo.direccion_llamada += 1;
-      const cs = await conceptos({
-        key: DASHSCOPE_API_KEY,
-        images: [foto],
-        contexto,
-        giro: String(body.giro || ''),
-        tono: String(body.tono || ''),
-        palette: paleta,
-        brief: body.brief || null,
-        productos: [],
-      });
-      if (cs.length) escena = cs[0].escena;
-    } catch {
-      // sin director: escena de respaldo
-    }
-    tiempos.direccion_ms = Date.now() - tDir;
+    // Escena: el contrato del layout manda despues
+    let escena = csConceptos.length ? csConceptos[0].escena : '';
     if (!escena) {
       escena = 'El producto en su ambiente natural de venta' + (body.giro ? ', propio de un negocio de ' + String(body.giro) : '') + '; luz natural y creíble';
     }
