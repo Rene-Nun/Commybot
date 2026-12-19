@@ -14,6 +14,7 @@ export type ZonaTexto = {
   alineacion?: 'izq' | 'centro' | 'der';
   peso?: number;
   familia?: string;
+  fuente?: 'exhibicion' | 'apoyo';
   color?: string;
   angulo?: number;
   curva?: number;
@@ -37,7 +38,7 @@ export type Layout = {
   nombre: string;
   lienzo: { ancho: number; alto: number };
   margen: number;
-  acento?: string;
+  prueba?: { paleta?: string[]; fuentes?: { exhibicion?: string; apoyo?: string } };
   cuando?: string;
   requiere?: string[];
   contrato_foto?: { zonas_libres: ZonaCaja[]; nota?: string };
@@ -59,14 +60,15 @@ export const EXPECTATIVA: Layout = {
   margen: 4,
   cuando: 'Cuando el gancho compara lo que el cliente imagina con lo que de verdad recibe.',
   requiere: ['producto'],
+  prueba: { paleta: ['#FFFFFF'], fuentes: { exhibicion: 'inter', apoyo: 'inter' } },
   zonas: {
     textos: {
-      frase_inicial: { x: 10, y: 5.5, w: 60, rol: 'secundaria', tamano: 6, min: 3.5, alineacion: 'izq', peso: 600, color: '#FFFFFF', pide: 'La expectativa, en primera persona y breve; deja la idea abierta.' },
-      remate: { x: 22.5, y: 20, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: '#FFFFFF', pide: 'La respuesta corta y concreta a esa expectativa; la palabra más fuerte al final.' },
-      descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: -16, dx: -2, dy: -5, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: '#FFFFFF', pide: 'Nombre del platillo o producto y porción o medida si la hay.' },
+      frase_inicial: { x: 10, y: 5.5, w: 60, rol: 'secundaria', tamano: 6, min: 3.5, alineacion: 'izq', peso: 600, color: 'claro', fuente: 'apoyo', pide: 'La expectativa, en primera persona y breve; deja la idea abierta.' },
+      remate: { x: 22.5, y: 20, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: 'claro', fuente: 'apoyo', pide: 'La respuesta corta y concreta a esa expectativa; la palabra más fuerte al final.' },
+      descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: -16, dx: -2, dy: -5, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: 'claro', fuente: 'apoyo', pide: 'Nombre del platillo o producto y porción o medida si la hay.' },
     },
     producto: { x: 31.5, y: 30, w: 40, h: 43 },
-    marco: { margen: 1.6, grosor: 0.7, radio: 4, color: '#FFFFFF' },
+    marco: { margen: 1.6, grosor: 0.7, radio: 4, color: 'claro' },
     logo: { x: 39.4, y: 82.5, w: 24, h: 11 },
   },
   contrato_foto: {
@@ -86,15 +88,15 @@ export const CELEBRACION_02: Layout = {
   },
   lienzo: { ancho: 1080, alto: 1080 },
   margen: 4,
-  acento: '#E8B33A',
   cuando: 'Cuando la promoción es de temporada o celebración y el mensaje es emocional.',
+  prueba: { paleta: ['#E8B33A', '#FFFFFF', '#2B1B12'], fuentes: { exhibicion: 'playfair-display', apoyo: 'inter' } },
   requiere: ['producto'],
   zonas: {
     textos: {
-      frase_gancho: { x: 46.7, y: 5.2, w: 36.6, h: 20.4, rol: 'dominante', tamano: 8, min: 4, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', max_lineas: 3, max_caracteres: 36, pide: 'Frase de temporada o celebración que invite a compartir; puede ocupar hasta 3 líneas.' },
-      subtitulo: { x: 12.3, y: 29.7, w: 74, h: 4.9, rol: 'secundaria', tamano: 4.6, min: 3, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: 'acento', max_lineas: 1, max_caracteres: 40, pide: 'Invitación corta que nombre la marca o el lugar.' },
-      descripcion: { ancla: 'abajo_derecha', angulo: -30, curva: -16, dx: 2, dy: -10.5, w: 30, rol: 'apoyo', tamano: 2.3, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30, max_lineas: 1, pide: 'Nombre del producto y porción, peso o medida.' },
-      legales: { x: 13, y: 91.5, w: 74, h: 4.7, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#FFFFFF', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promoción; vacío si no hay datos.' },
+      frase_gancho: { x: 46.7, y: 5.2, w: 36.6, h: 20.4, rol: 'dominante', tamano: 8, min: 4, alineacion: 'centro', peso: 700, fuente: 'exhibicion', color: 'claro', max_lineas: 3, max_caracteres: 36, pide: 'Frase de temporada o celebración que invite a compartir; puede ocupar hasta 3 líneas.' },
+      subtitulo: { x: 12.3, y: 29.7, w: 74, h: 4.9, rol: 'secundaria', tamano: 4.6, min: 3, alineacion: 'centro', peso: 700, fuente: 'exhibicion', color: 'acento', max_lineas: 1, max_caracteres: 40, pide: 'Invitación corta que nombre la marca o el lugar.' },
+      descripcion: { ancla: 'abajo_derecha', angulo: -30, curva: -16, dx: 2, dy: -10.5, w: 30, rol: 'apoyo', tamano: 2.3, min: 2, alineacion: 'izq', peso: 500, fuente: 'apoyo', color: 'claro', max_caracteres: 30, max_lineas: 1, pide: 'Nombre del producto y porción, peso o medida.' },
+      legales: { x: 13, y: 91.5, w: 74, h: 4.7, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, fuente: 'apoyo', color: 'claro', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promoción; vacío si no hay datos.' },
     },
     producto: { x: 11.9, y: 43.2, w: 73.3, h: 40 },
     logo: { x: 18.7, y: 7.2, w: 24, h: 17.7 },
@@ -150,17 +152,17 @@ export const AROMA_03: Layout = {
   margen: 4,
   cuando: 'Cuando el producto se disfruta con los sentidos —olor, vapor, antojo— y el gancho pinta la escena.',
   requiere: ['producto'],
-  acento: '#E8B33A',
   zonas: {
     textos: {
-      frase_gancho: { x: 12, y: 7.3, w: 76.3, h: 11.7, rol: 'dominante', tamano: 6, min: 3.5, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', colores_linea: ['claro', 'acento'], max_lineas: 2, max_caracteres: 44, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Frase de dos lineas que pinta el antojo o la escena; la segunda linea es la mas fuerte.' },
-      descripcion: { x: 22.1, y: 82.8, w: 15.3, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, familia: 'inter', color: '#2B1B12', max_lineas: 3, max_caracteres: 36, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
-      legales: { x: 21.3, y: 94.1, w: 57.5, h: 3.4, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#2B1B12', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promocion; vacio si no hay datos.' },
+      frase_gancho: { x: 12, y: 7.3, w: 76.3, h: 11.7, rol: 'dominante', tamano: 6, min: 3.5, alineacion: 'centro', peso: 700, fuente: 'exhibicion', color: 'claro', colores_linea: ['claro', 'acento'], max_lineas: 2, max_caracteres: 44, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Frase de dos lineas que pinta el antojo o la escena; la segunda linea es la mas fuerte.' },
+      descripcion: { x: 22.1, y: 82.8, w: 15.3, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, fuente: 'apoyo', color: 'oscuro', max_lineas: 3, max_caracteres: 36, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
+      legales: { x: 21.3, y: 94.1, w: 57.5, h: 3.4, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, fuente: 'apoyo', color: 'oscuro', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promocion; vacio si no hay datos.' },
     },
     producto: { x: 28.1, y: 67, w: 43.2, h: 19.4 },
     logo: { x: 79.6, y: 84.5, w: 16.1, h: 9.7 },
   },
   contraste_minimo: 4.5,
+  prueba: { paleta: ['#E8B33A', '#FFFFFF', '#2B1B12'], fuentes: { exhibicion: 'playfair-display', apoyo: 'inter' } },
   contrato_foto: {
     zonas_libres: [{ x: 0, y: 19, w: 100, h: 28.6 }],
     nota: 'El producto vive en la franja inferior central con su decoracion alrededor; la banda de arriba queda libre para el titular.',
@@ -178,6 +180,86 @@ export const LAYOUTS: Record<string, Layout> = {
   celebracion_02: CELEBRACION_02,
   aroma_03: AROMA_03,
 };
+
+export type RolesColor = { acento: string | null; claro: string; oscuro: string; origen: 'paleta' | 'neutro' };
+
+function normalHex(c: string): string | null {
+  const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(String(c || '').trim());
+  if (!m) return null;
+  let h = m[1].toUpperCase();
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  return '#' + h;
+}
+
+function cromaHex(h: string): number {
+  const n = parseInt(h.slice(1), 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+}
+
+// La marca no dicta "el dorado"; dicta una lista de colores. Aqui se decide cual cumple cada rol.
+// Si la paleta no trae algo que sirva, el rol cae a neutro (blanco / casi negro), nunca a los colores de una referencia.
+export function resolverRoles(paleta?: string[] | string): RolesColor {
+  const crudos = Array.isArray(paleta) ? paleta : String(paleta || '').split(/[\s,]+/);
+  const cols: string[] = [];
+  for (const c of crudos) {
+    const h = normalHex(c);
+    if (h && !cols.includes(h)) cols.push(h);
+  }
+  if (!cols.length) return { acento: null, claro: '#FFFFFF', oscuro: '#141414', origen: 'neutro' };
+
+  let claro = '#FFFFFF';
+  let oscuro = '#141414';
+  let usado = false;
+  const porLum = [...cols].sort((a, b) => luminancia(b) - luminancia(a));
+  const masClaro = porLum[0];
+  if (luminancia(masClaro) >= 0.85) { claro = masClaro; usado = true; }
+  const masOscuro = porLum[porLum.length - 1];
+  if (luminancia(masOscuro) <= 0.15) { oscuro = masOscuro; usado = true; }
+
+  let acento: string | null = null;
+  let mejorCroma = 0.18;
+  for (const c of cols) {
+    if (c === claro || c === oscuro) continue;
+    const cr = cromaHex(c);
+    if (cr > mejorCroma) { mejorCroma = cr; acento = c; }
+  }
+  if (acento) usado = true;
+
+  return { acento, claro, oscuro, origen: usado ? 'paleta' : 'neutro' };
+}
+
+export const PARES_FUENTE: Record<string, { exhibicion: string; apoyo: string }> = {
+  clasico: { exhibicion: 'playfair-display', apoyo: 'inter' },
+  moderno: { exhibicion: 'montserrat', apoyo: 'inter' },
+  juvenil: { exhibicion: 'poppins', apoyo: 'inter' },
+  impacto: { exhibicion: 'oswald', apoyo: 'inter' },
+};
+
+function slugFuente(nombre: string): string {
+  return String(nombre || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// exhibicion / apoyo: el par lo elige el tono de la marca; si no hay tono ni fuente, cae al par neutro (moderno).
+export function resolverFuentes(tono?: string, familiaMarca?: string, pedidas?: { exhibicion?: string; apoyo?: string }): { exhibicion: string; apoyo: string; par: string } {
+  if (pedidas && (pedidas.exhibicion || pedidas.apoyo)) {
+    const p = PARES_FUENTE.moderno;
+    return {
+      exhibicion: (pedidas.exhibicion && slugFuente(pedidas.exhibicion)) || p.exhibicion,
+      apoyo: (pedidas.apoyo && slugFuente(pedidas.apoyo)) || p.apoyo,
+      par: 'pedido',
+    };
+  }
+  const t = String(tono || '').toLowerCase();
+  if (/clasic|clasico|elegant|tradicion|artesan|sofistic|familiar|cercan|luj|premium|seri[oa]/.test(t)) return { ...PARES_FUENTE.clasico, par: 'clasico' };
+  if (/juven|divert|alegr|amigab|casual|rock|energ|fiesta/.test(t)) return { ...PARES_FUENTE.juvenil, par: 'juvenil' };
+  if (/impact|promoci|direct|urgent|oferta|descuento|vende|fuerte/.test(t)) return { ...PARES_FUENTE.impacto, par: 'impacto' };
+  if (/modern|minimal|profesional|limpio|tech/.test(t)) return { ...PARES_FUENTE.moderno, par: 'moderno' };
+  if (familiaMarca && slugFuente(familiaMarca)) return { exhibicion: slugFuente(familiaMarca), apoyo: 'inter', par: 'marca' };
+  return { ...PARES_FUENTE.moderno, par: 'neutro' };
+}
 
 const PESOS = [400, 500, 600, 700, 800, 900];
 const fuentes = new Map<string, Record<number, string>>();
@@ -284,12 +366,18 @@ export type Medida = {
   familia: string;
   caja: { x: number; y: number; w: number; h: number };
   contraste: number;
+  color: string;
+  color_rol: string;
+  color_origen: string;
+  velo: boolean;
 };
 
 export type Reporte = {
   layout: string;
   variante: string | null;
   lienzo: { ancho: number; alto: number };
+  paleta: { acento: string | null; claro: string; oscuro: string; origen: string };
+  fuentes: { exhibicion: string; apoyo: string; par: string };
   textos: Medida[];
   marco: { x: number; y: number; w: number; h: number } | null;
   logo: { x: number; y: number; w: number; h: number; presente: boolean };
@@ -302,13 +390,24 @@ export async function renderLayout(input: {
   foto: string;
   logo?: string;
   textos: Record<string, string>;
-  acento?: string;
   variante?: string;
+  paleta?: string[] | string;
+  fuentes?: { exhibicion?: string; apoyo?: string };
+  tono?: string;
+  familia_marca?: string;
 }): Promise<{ png: Buffer; reporte: Reporte }> {
   const { layout: L, aplicada } = aplicarVariante(input.layout, input.variante);
   const W = L.lienzo.ancho;
   const H = L.lienzo.alto;
-  const acento = input.acento || L.acento || '#E11D48';
+  const roles = resolverRoles(input.paleta);
+  const fuentesR = resolverFuentes(input.tono, input.familia_marca, input.fuentes);
+  const tokenHex = (tk?: string): string | null => {
+    if (!tk) return null;
+    if (tk === 'claro') return roles.claro;
+    if (tk === 'oscuro') return roles.oscuro;
+    if (tk === 'acento') return roles.acento;
+    return normalHex(tk);
+  };
 
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d') as any;
@@ -356,7 +455,7 @@ export async function renderLayout(input: {
       h: ((zP.h + 2 * mz.margen) / 100) * H,
     };
     ctx.save();
-    ctx.strokeStyle = mz.color || '#FFFFFF';
+    ctx.strokeStyle = tokenHex(mz.color) || roles.claro;
     ctx.lineWidth = (mz.grosor / 100) * W;
     rectRedondo(ctx, marco.x, marco.y, marco.w, marco.h, (mz.radio / 100) * W);
     ctx.stroke();
@@ -385,20 +484,12 @@ export async function renderLayout(input: {
       fallos.push('excede caracteres: ' + id + ' (' + txt.length + '/' + z.max_caracteres + ')');
     }
 
-    const slug = z.familia || 'inter';
+    const rolFuente = z.fuente || (z.rol === 'dominante' ? 'exhibicion' : 'apoyo');
+    const slug = z.familia || (rolFuente === 'apoyo' ? fuentesR.apoyo : fuentesR.exhibicion);
     const fm = await cargarFamilia(slug);
     const peso = z.peso || (z.rol === 'dominante' ? 900 : z.rol === 'secundaria' ? 600 : 500);
     const ft = familia(fm, peso);
     if (ft === 'sans-serif') fallos.push('fuente no disponible: ' + slug);
-    const colorBase = z.color === 'acento' ? acento : (z.color || '#FFFFFF');
-    const colorDeLinea = (i: number): string => {
-      const c = z.colores_linea ? z.colores_linea[i] : undefined;
-      if (!c) return colorBase;
-      if (c === 'acento') return acento;
-      if (c === 'claro') return '#FFFFFF';
-      if (c === 'oscuro') return '#1A1A1A';
-      return c;
-    };
     const anchoZona = (z.w / 100) * W;
     const pxOriginal = (z.tamano / 100) * W;
     let px = pxOriginal;
@@ -494,29 +585,72 @@ export async function renderLayout(input: {
       caja = { x: xBloque, y: y0, w: wTxt, h: altoTxt };
     }
 
-    // Contraste: por linea cuando la zona lleva varios colores; si no, del bloque.
-    const mezcla = !z.angulo && !!z.colores_linea && z.colores_linea.length > 0;
-    const contrasteDeLinea = (c: string, i: number): number => {
-      if (!mezcla) return razon(luminancia(c), lumFondo(caja.x, caja.y, caja.w, caja.h));
-      ponerFont();
-      const wl = ctx.measureText(lineas[i]).width;
-      let xl = x0;
-      if (z.alineacion === 'centro') xl = x0 + (anchoZona - wl) / 2;
-      else if (z.alineacion === 'der') xl = x0 + anchoZona - wl;
-      return razon(luminancia(c), lumFondo(xl, y0 + i * altoLinea, wl, altoLinea));
+    // ---- Color: roles resueltos con la paleta y verificados contra la foto.
+    const tokenLinea = (i: number): string => {
+      if (z.colores_linea && z.colores_linea[i]) return z.colores_linea[i];
+      return z.color || 'claro';
     };
-    const contrasteMin = (): number => {
-      if (!mezcla) return contrasteDeLinea(colorBase, 0);
+    const porLinea = !z.angulo && !!z.colores_linea && z.colores_linea.length > 0;
+    const numLineasColor = z.angulo ? 1 : Math.max(1, lineas.length);
+    const contrasteDe = (hs: string[]): number => {
+      if (!porLinea) return razon(luminancia(hs[0]), lumFondo(caja.x, caja.y, caja.w, caja.h));
       let m = Infinity;
+      ponerFont();
       for (let i = 0; i < lineas.length; i++) {
-        const v = contrasteDeLinea(colorDeLinea(i), i);
+        const wl = ctx.measureText(lineas[i]).width;
+        let xl = x0;
+        if (z.alineacion === 'centro') xl = x0 + (anchoZona - wl) / 2;
+        else if (z.alineacion === 'der') xl = x0 + anchoZona - wl;
+        const v = razon(luminancia(hs[Math.min(i, hs.length - 1)] || hs[0]), lumFondo(xl, y0 + i * altoLinea, wl, altoLinea));
         if (v < m) m = v;
       }
       return m;
     };
-    let contraste = contrasteMin();
 
-    // Velo: degradado suave detras del texto si el contraste no alcanza.
+    const blanco = '#FFFFFF';
+    const negro = '#111111';
+    const decl = [z.color || 'claro', ...(z.colores_linea || [])];
+    const hayRol = decl.some((c) => c === 'acento' || c === 'claro' || c === 'oscuro');
+    const origenDecl = hayRol ? (roles.origen === 'paleta' ? 'paleta' : 'neutro') : 'layout';
+    const hexDecl: string[] = [];
+    let declOk = true;
+    for (let i = 0; i < numLineasColor; i++) {
+      const h = tokenHex(tokenLinea(i));
+      if (!h) { declOk = false; break; }
+      hexDecl.push(h);
+    }
+    const cand: { hs: string[]; origen: string }[] = [];
+    if (declOk) cand.push({ hs: hexDecl, origen: origenDecl });
+    if (declOk) {
+      const hs = hexDecl.slice();
+      let cambio = false;
+      for (let i = 0; i < numLineasColor; i++) {
+        if (tokenLinea(i) !== 'acento') continue;
+        const cw = contrasteDe(hs.map((h, j) => (j === i ? blanco : h)));
+        const cb = contrasteDe(hs.map((h, j) => (j === i ? negro : h)));
+        hs[i] = cw >= cb ? blanco : negro;
+        cambio = true;
+      }
+      if (cambio) cand.push({ hs, origen: 'neutro' });
+    }
+    cand.push({ hs: Array.from({ length: numLineasColor }, () => blanco), origen: 'neutro' });
+    cand.push({ hs: Array.from({ length: numLineasColor }, () => negro), origen: 'neutro' });
+
+    let mejor = cand[0];
+    let mejorV = -1;
+    let hallado: { hs: string[]; origen: string } | null = null;
+    for (const c of cand) {
+      const v = contrasteDe(c.hs);
+      if (v > mejorV) { mejorV = v; mejor = c; }
+      if (v >= umbralContraste) { hallado = c; break; }
+    }
+    const elegida = hallado || mejor;
+    let elegido: string[] = elegida.hs;
+    let origenColor = elegida.origen;
+    let contraste = contrasteDe(elegido);
+    let usoVelo = false;
+
+    // Velo declarado por la zona: degradado suave si el contraste no alcanza.
     if (z.velo && (!z.velo.solo_si_contraste_bajo || contraste < umbralContraste)) {
       const pad = px * 0.8;
       const vx = caja.x - pad;
@@ -537,8 +671,42 @@ export async function renderLayout(input: {
       mctx.fillStyle = grad;
       mctx.fillRect(vx, vy, vw, vh);
       mctx.restore();
-      contraste = contrasteMin();
+      usoVelo = true;
+      contraste = contrasteDe(elegido);
     }
+
+    // Ultimo recurso si ningun color alcanza: blanco o negro con velo neutro, subiendo hasta lograrlo.
+    if (contraste < umbralContraste) {
+      const lumF = lumFondo(caja.x, caja.y, caja.w, caja.h);
+      const tinte = lumF < 0.5 ? blanco : negro;
+      elegido = Array.from({ length: numLineasColor }, () => tinte);
+      origenColor = 'neutro';
+      const pad = px * 0.8;
+      const vx = caja.x - pad;
+      const vy = caja.y - pad * 1.3;
+      const vw = caja.w + 2 * pad;
+      const vh = caja.h + pad * 2.2;
+      const rgb = tinte === blanco ? '0,0,0' : '255,255,255';
+      for (const alfa of [0.45, 0.62, 0.78]) {
+        const grad = ctx.createLinearGradient(0, vy, 0, vy + vh);
+        grad.addColorStop(0, 'rgba(' + rgb + ',' + (alfa * 0.6).toFixed(2) + ')');
+        grad.addColorStop(0.5, 'rgba(' + rgb + ',' + alfa + ')');
+        grad.addColorStop(1, 'rgba(' + rgb + ',' + (alfa * 0.6).toFixed(2) + ')');
+        ctx.save();
+        ctx.fillStyle = grad;
+        ctx.fillRect(vx, vy, vw, vh);
+        ctx.restore();
+        mctx.save();
+        mctx.fillStyle = grad;
+        mctx.fillRect(vx, vy, vw, vh);
+        mctx.restore();
+        usoVelo = true;
+        contraste = contrasteDe(elegido);
+        if (contraste >= umbralContraste) break;
+      }
+    }
+
+    const colorElegido = (i: number): string => elegido[Math.min(i, elegido.length - 1)] || elegido[0];
 
     // Dibujo
     if (z.angulo) {
@@ -551,7 +719,7 @@ export async function renderLayout(input: {
         const signo = z.curva >= 0 ? 1 : -1;
         const total = (Math.abs(z.curva) * Math.PI) / 180;
         for (let li = 0; li < lineas.length; li++) {
-          ctx.fillStyle = colorDeLinea(li);
+          ctx.fillStyle = colorElegido(li);
           const ln = lineas[li];
           const wLn = ctx.measureText(ln).width;
           const R = wLn / Math.max(total, 0.001);
@@ -575,7 +743,7 @@ export async function renderLayout(input: {
       } else {
         ctx.textAlign = 'left';
         for (let i = 0; i < lineas.length; i++) {
-          ctx.fillStyle = colorDeLinea(i);
+          ctx.fillStyle = colorElegido(i);
           ctx.fillText(lineas[i], 0, i * altoLinea);
         }
       }
@@ -589,14 +757,14 @@ export async function renderLayout(input: {
         let xl = x0;
         if (z.alineacion === 'centro') xl = x0 + (anchoZona - wl) / 2;
         else if (z.alineacion === 'der') xl = x0 + anchoZona - wl;
-        ctx.fillStyle = colorDeLinea(i);
+        ctx.fillStyle = colorElegido(i);
         ctx.fillText(lineas[i], xl, y0 + px * 0.85 + i * altoLinea);
       }
     }
 
     if (contraste < umbralContraste) fallos.push('contraste ' + id + ': ' + contraste.toFixed(2));
 
-    medidas.push({ id, rol: z.rol, px: Math.round(px), px_original: Math.round(pxOriginal), lineas: lineas.length, familia: slug, caja, contraste: Math.round(contraste * 100) / 100 });
+    medidas.push({ id, rol: z.rol, px: Math.round(px), px_original: Math.round(pxOriginal), lineas: lineas.length, familia: slug, caja, contraste: Math.round(contraste * 100) / 100, color: elegido.length > 1 ? elegido.join(' / ') : elegido[0], color_rol: z.color || 'claro', color_origen: origenColor, velo: usoVelo });
     cajas.push({ id, ...caja });
   }
 
@@ -653,6 +821,8 @@ export async function renderLayout(input: {
       layout: L.id,
       variante: aplicada,
       lienzo: { ancho: W, alto: H },
+      paleta: roles,
+      fuentes: fuentesR,
       textos: medidas,
       marco: marco ? { x: Math.round(marco.x), y: Math.round(marco.y), w: Math.round(marco.w), h: Math.round(marco.h) } : null,
       logo,
