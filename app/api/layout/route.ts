@@ -29,6 +29,7 @@ export async function POST(req: Request) {
       logo: typeof body.logo === 'string' && body.logo ? body.logo : undefined,
       textos,
     });
+    if (body.sin_imagen) return NextResponse.json({ reporte: out.reporte });
     return NextResponse.json({
       image: 'data:image/png;base64,' + out.png.toString('base64'),
       reporte: out.reporte,
