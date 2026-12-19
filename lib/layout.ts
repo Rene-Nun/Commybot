@@ -24,6 +24,8 @@ export type ZonaTexto = {
   max_caracteres?: number;
   opcional?: boolean;
   pide?: string;
+  colores_linea?: string[];
+  velo?: { tipo?: string; color?: string; intensidad?: string; solo_si_contraste_bajo?: boolean };
 };
 
 export type Variante = { id: string; nombre?: string; cambios: Record<string, any> };
@@ -39,6 +41,8 @@ export type Layout = {
   cuando?: string;
   requiere?: string[];
   contrato_foto?: { zonas_libres: ZonaCaja[]; nota?: string };
+  contraste_minimo?: number;
+  choque_logo?: { zona: string; accion: string };
   zonas: {
     textos: Record<string, ZonaTexto>;
     producto: ZonaCaja;
@@ -134,9 +138,45 @@ export function aplicarVariante(layout: Layout, id?: string): { layout: Layout; 
   return { layout: copia as Layout, aplicada: v.id };
 }
 
+export const AROMA_03: Layout = {
+  id: 'aroma_03',
+  nombre: 'Aroma y deseo',
+  ejemplos: {
+    frase_gancho: 'Ya huele a la época más especial del año',
+    descripcion: 'Romeritos con tortitas de camarón',
+    legales: 'Vigencia del 26 de octubre de 2026 al 10 de enero de 2027. Consulta términos y condiciones en vips.com.mx/terminosycondiciones',
+  },
+  lienzo: { ancho: 1080, alto: 1350 },
+  margen: 4,
+  cuando: 'Cuando el producto se disfruta con los sentidos —olor, vapor, antojo— y el gancho pinta la escena.',
+  requiere: ['producto'],
+  acento: '#E8B33A',
+  zonas: {
+    textos: {
+      frase_gancho: { x: 12, y: 7.3, w: 76.3, h: 11.7, rol: 'dominante', tamano: 6, min: 3.5, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', colores_linea: ['claro', 'acento'], max_lineas: 2, max_caracteres: 44, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Frase de dos lineas que pinta el antojo o la escena; la segunda linea es la mas fuerte.' },
+      descripcion: { x: 22.1, y: 82.8, w: 15.3, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, familia: 'inter', color: '#2B1B12', max_lineas: 3, max_caracteres: 36, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
+      legales: { x: 21.3, y: 94.1, w: 57.5, h: 3.4, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#2B1B12', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promocion; vacio si no hay datos.' },
+    },
+    producto: { x: 28.1, y: 67, w: 43.2, h: 19.4 },
+    logo: { x: 79.6, y: 84.5, w: 16.1, h: 9.7 },
+  },
+  contraste_minimo: 4.5,
+  contrato_foto: {
+    zonas_libres: [{ x: 0, y: 19, w: 100, h: 28.6 }],
+    nota: 'El producto vive en la franja inferior central con su decoracion alrededor; la banda de arriba queda libre para el titular.',
+  },
+  choque_logo: { zona: 'legales', accion: 'subir_logo' },
+  variantes: [
+    { id: 'espejo_descripcion_logo', nombre: 'Descripcion a la derecha y logo a la izquierda', cambios: { 'zonas.textos.descripcion.x': 62.6, 'zonas.logo.x': 4.3 } },
+    { id: 'sin_decoracion', nombre: 'Sin decoracion (lo cumple la foto)', cambios: {} },
+    { id: 'descripcion_derecha', nombre: 'Descripcion a la derecha', cambios: { 'zonas.textos.descripcion.x': 62.6 } },
+  ],
+};
+
 export const LAYOUTS: Record<string, Layout> = {
   expectativa: EXPECTATIVA,
   celebracion_02: CELEBRACION_02,
+  aroma_03: AROMA_03,
 };
 
 const PESOS = [400, 500, 600, 700, 800, 900];
@@ -330,6 +370,7 @@ export async function renderLayout(input: {
     h: (zP.h / 100) * H,
   };
 
+  const umbralContraste = L.contraste_minimo ?? 4.5;
   const medidas: Medida[] = [];
   const cajas: { id: string; x: number; y: number; w: number; h: number }[] = [];
 
@@ -349,7 +390,15 @@ export async function renderLayout(input: {
     const peso = z.peso || (z.rol === 'dominante' ? 900 : z.rol === 'secundaria' ? 600 : 500);
     const ft = familia(fm, peso);
     if (ft === 'sans-serif') fallos.push('fuente no disponible: ' + slug);
-    const color = z.color === 'acento' ? acento : (z.color || '#FFFFFF');
+    const colorBase = z.color === 'acento' ? acento : (z.color || '#FFFFFF');
+    const colorDeLinea = (i: number): string => {
+      const c = z.colores_linea ? z.colores_linea[i] : undefined;
+      if (!c) return colorBase;
+      if (c === 'acento') return acento;
+      if (c === 'claro') return '#FFFFFF';
+      if (c === 'oscuro') return '#1A1A1A';
+      return c;
+    };
     const anchoZona = (z.w / 100) * W;
     const pxOriginal = (z.tamano / 100) * W;
     let px = pxOriginal;
@@ -398,30 +447,95 @@ export async function renderLayout(input: {
     const altoLinea = px * 1.05;
     const altoTxt = altoLinea * lineas.length;
     if (z.h && altoTxt > (z.h / 100) * H + 2) fallos.push('no cabe en alto: ' + id);
-    let caja = { x: 0, y: 0, w: wTxt, h: altoTxt };
 
+    const g = ((z.angulo ?? 0) * Math.PI) / 180;
+    const cu = Math.cos(g);
+    const su = Math.sin(g);
+    const borde = mz ? (mz.grosor / 100) * W : 0;
+    const dxp = ((z.dx ?? 0) / 100) * W;
+    const dyp = ((z.dy ?? 0) / 100) * H;
+    const ax = z.ancla === 'abajo_derecha' ? refBox.x + refBox.w + dxp : refBox.x - borde + dxp;
+    const ay = refBox.y + refBox.h + dyp;
+    const sx = ax - wTxt * cu;
+    const sy = ay - wTxt * su;
+
+    const x0 = ((z.x ?? 0) / 100) * W;
+    const y0 = ((z.y ?? 0) / 100) * H;
+    const xBloque = z.alineacion === 'centro' ? x0 + (anchoZona - wTxt) / 2 : z.alineacion === 'der' ? x0 + anchoZona - wTxt : x0;
+
+    let caja: { x: number; y: number; w: number; h: number };
     if (z.angulo) {
-      const g = (z.angulo * Math.PI) / 180;
-      const cu = Math.cos(g);
-      const su = Math.sin(g);
-      const borde = mz ? (mz.grosor / 100) * W : 0;
-      const dxp = ((z.dx ?? 0) / 100) * W;
-      const dyp = ((z.dy ?? 0) / 100) * H;
-      const ax = z.ancla === 'abajo_derecha' ? refBox.x + refBox.w + dxp : refBox.x - borde + dxp;
-      const ay = refBox.y + refBox.h + dyp;
-      const sx = ax - wTxt * cu;
-      const sy = ay - wTxt * su;
+      const ys = -0.8 * px;
+      const ye = (lineas.length - 1) * altoLinea + 0.25 * px;
+      const puntos: number[][] = [];
+      for (const xl of [0, wTxt]) for (const yl of [ys, ye]) puntos.push([sx + xl * cu - yl * su, sy + xl * su + yl * cu]);
+      const xs = puntos.map((p) => p[0]);
+      const ys2 = puntos.map((p) => p[1]);
+      const bx = Math.min(...xs);
+      const by = Math.min(...ys2);
+      caja = { x: bx, y: by, w: Math.max(...xs) - bx, h: Math.max(...ys2) - by };
+    } else {
+      caja = { x: xBloque, y: y0, w: wTxt, h: altoTxt };
+    }
+
+    // Contraste: por linea cuando la zona lleva varios colores; si no, del bloque.
+    const mezcla = !z.angulo && !!z.colores_linea && z.colores_linea.length > 0;
+    const contrasteDeLinea = (c: string, i: number): number => {
+      if (!mezcla) return razon(luminancia(c), lumFondo(caja.x, caja.y, caja.w, caja.h));
+      ponerFont();
+      const wl = ctx.measureText(lineas[i]).width;
+      let xl = x0;
+      if (z.alineacion === 'centro') xl = x0 + (anchoZona - wl) / 2;
+      else if (z.alineacion === 'der') xl = x0 + anchoZona - wl;
+      return razon(luminancia(c), lumFondo(xl, y0 + i * altoLinea, wl, altoLinea));
+    };
+    const contrasteMin = (): number => {
+      if (!mezcla) return contrasteDeLinea(colorBase, 0);
+      let m = Infinity;
+      for (let i = 0; i < lineas.length; i++) {
+        const v = contrasteDeLinea(colorDeLinea(i), i);
+        if (v < m) m = v;
+      }
+      return m;
+    };
+    let contraste = contrasteMin();
+
+    // Velo: degradado suave detras del texto si el contraste no alcanza.
+    if (z.velo && (!z.velo.solo_si_contraste_bajo || contraste < umbralContraste)) {
+      const pad = px * 0.8;
+      const vx = caja.x - pad;
+      const vy = caja.y - pad * 1.4;
+      const vw = caja.w + 2 * pad;
+      const vh = caja.h + pad * 2.4;
+      const alfa = z.velo.intensidad === 'media' ? 0.58 : 0.42;
+      const rgb = z.velo.color === 'claro' ? '255,255,255' : '0,0,0';
+      const grad = ctx.createLinearGradient(0, vy, 0, vy + vh);
+      grad.addColorStop(0, 'rgba(' + rgb + ',0)');
+      grad.addColorStop(0.5, 'rgba(' + rgb + ',' + alfa + ')');
+      grad.addColorStop(1, 'rgba(' + rgb + ',0)');
+      ctx.save();
+      ctx.fillStyle = grad;
+      ctx.fillRect(vx, vy, vw, vh);
+      ctx.restore();
+      mctx.save();
+      mctx.fillStyle = grad;
+      mctx.fillRect(vx, vy, vw, vh);
+      mctx.restore();
+      contraste = contrasteMin();
+    }
+
+    // Dibujo
+    if (z.angulo) {
       ctx.save();
       ctx.translate(sx, sy);
       ctx.rotate(g);
       ponerFont();
-      ctx.fillStyle = color;
       ctx.textBaseline = 'alphabetic';
-
       if (z.curva) {
         const signo = z.curva >= 0 ? 1 : -1;
         const total = (Math.abs(z.curva) * Math.PI) / 180;
         for (let li = 0; li < lineas.length; li++) {
+          ctx.fillStyle = colorDeLinea(li);
           const ln = lineas[li];
           const wLn = ctx.measureText(ln).width;
           const R = wLn / Math.max(total, 0.001);
@@ -444,26 +558,14 @@ export async function renderLayout(input: {
         }
       } else {
         ctx.textAlign = 'left';
-        for (let i = 0; i < lineas.length; i++) ctx.fillText(lineas[i], 0, i * altoLinea);
+        for (let i = 0; i < lineas.length; i++) {
+          ctx.fillStyle = colorDeLinea(i);
+          ctx.fillText(lineas[i], 0, i * altoLinea);
+        }
       }
       ctx.restore();
-      const ys = -0.8 * px;
-      const ye = (lineas.length - 1) * altoLinea + 0.25 * px;
-      const puntos: number[][] = [];
-      for (const xl of [0, wTxt]) for (const yl of [ys, ye]) puntos.push([sx + xl * cu - yl * su, sy + xl * su + yl * cu]);
-      const xs = puntos.map((p) => p[0]);
-      const ys2 = puntos.map((p) => p[1]);
-      const bx = Math.min(...xs);
-      const by = Math.min(...ys2);
-      caja = { x: bx, y: by, w: Math.max(...xs) - bx, h: Math.max(...ys2) - by };
     } else {
-      const x0 = ((z.x ?? 0) / 100) * W;
-      const y0 = ((z.y ?? 0) / 100) * H;
-      let x = x0;
-      if (z.alineacion === 'centro') x = x0 + (anchoZona - wTxt) / 2;
-      else if (z.alineacion === 'der') x = x0 + anchoZona - wTxt;
       ponerFont();
-      ctx.fillStyle = color;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       for (let i = 0; i < lineas.length; i++) {
@@ -471,14 +573,12 @@ export async function renderLayout(input: {
         let xl = x0;
         if (z.alineacion === 'centro') xl = x0 + (anchoZona - wl) / 2;
         else if (z.alineacion === 'der') xl = x0 + anchoZona - wl;
+        ctx.fillStyle = colorDeLinea(i);
         ctx.fillText(lineas[i], xl, y0 + px * 0.85 + i * altoLinea);
       }
-      caja = { x, y: y0, w: wTxt, h: altoTxt };
     }
 
-    const lt = luminancia(color);
-    const contraste = razon(lt, lumFondo(caja.x, caja.y, caja.w, caja.h));
-    if (contraste < 4.5) fallos.push('contraste ' + id + ': ' + contraste.toFixed(2));
+    if (contraste < umbralContraste) fallos.push('contraste ' + id + ': ' + contraste.toFixed(2));
 
     medidas.push({ id, rol: z.rol, px: Math.round(px), px_original: Math.round(pxOriginal), lineas: lineas.length, familia: slug, caja, contraste: Math.round(contraste * 100) / 100 });
     cajas.push({ id, ...caja });
@@ -497,7 +597,17 @@ export async function renderLayout(input: {
       const w = lg.width * k;
       const h = lg.height * k;
       const x = bx + (bw - w) / 2;
-      const y = by + (bh - h) / 2;
+      let y = by + (bh - h) / 2;
+      if (L.choque_logo && L.choque_logo.accion === 'subir_logo') {
+        const otra = cajas.find((c) => c.id === L.choque_logo!.zona);
+        if (otra) {
+          for (let k2 = 0; k2 < 8; k2++) {
+            const cruza = x < otra.x + otra.w && otra.x < x + w && y < otra.y + otra.h && otra.y < y + h;
+            if (!cruza) break;
+            y = otra.y - 0.5 * (H / 100) - h;
+          }
+        }
+      }
       ctx.drawImage(lg, x, y, w, h);
       logo = { x, y, w, h, presente: true };
     } catch {
