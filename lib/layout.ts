@@ -23,6 +23,7 @@ export type ZonaTexto = {
 
 export type Layout = {
   id: string;
+  ejemplos?: Record<string, string>;
   nombre: string;
   lienzo: { ancho: number; alto: number };
   margen: number;
@@ -37,6 +38,7 @@ export type Layout = {
 export const EXPECTATIVA: Layout = {
   id: 'expectativa',
   nombre: 'Expectativa y realidad',
+  ejemplos: { frase_inicial: 'Lo que vi…', remate: 'Lo que tomé', descripcion: 'Enchiladas Suizas 3 pzas.' },
   lienzo: { ancho: 1080, alto: 1350 },
   margen: 4,
   zonas: {
