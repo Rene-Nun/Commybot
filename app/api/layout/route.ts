@@ -11,6 +11,7 @@ export async function GET() {
     textos: Object.keys(l.zonas.textos),
     medidas: l.lienzo,
     ejemplos: l.ejemplos || {},
+    variantes: (l.variantes || []).map((v) => ({ id: v.id, nombre: v.nombre || v.id })),
   }));
   return NextResponse.json({ layouts });
 }
@@ -28,6 +29,7 @@ export async function POST(req: Request) {
       foto: body.foto,
       logo: typeof body.logo === 'string' && body.logo ? body.logo : undefined,
       textos,
+      variante: typeof body.variante === 'string' && body.variante ? body.variante : undefined,
     });
     if (body.sin_imagen) return NextResponse.json({ reporte: out.reporte });
     return NextResponse.json({
