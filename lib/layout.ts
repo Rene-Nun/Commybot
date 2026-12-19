@@ -43,6 +43,8 @@ export type Layout = {
   requiere?: string[];
   contrato_foto?: { zonas_libres: ZonaCaja[]; nota?: string };
   contraste_minimo?: number;
+  angulo_camara?: string;
+  decoracion?: { tipo: string; intensidad?: string };
   choque_logo?: { zona: string; accion: string };
   zonas: {
     textos: Record<string, ZonaTexto>;
@@ -59,6 +61,7 @@ export const EXPECTATIVA: Layout = {
   lienzo: { ancho: 1080, alto: 1350 },
   margen: 4,
   cuando: 'Cuando el gancho compara lo que el cliente imagina con lo que de verdad recibe.',
+  angulo_camara: 'picado_suave',
   requiere: ['producto'],
   prueba: { paleta: ['#FFFFFF'], fuentes: { exhibicion: 'inter', apoyo: 'inter' } },
   zonas: {
@@ -89,6 +92,7 @@ export const CELEBRACION_02: Layout = {
   lienzo: { ancho: 1080, alto: 1080 },
   margen: 4,
   cuando: 'Cuando la promoción es de temporada o celebración y el mensaje es emocional.',
+  angulo_camara: 'picado_suave',
   prueba: { paleta: ['#E8B33A', '#FFFFFF', '#2B1B12'], fuentes: { exhibicion: 'playfair-display', apoyo: 'inter' } },
   requiere: ['producto'],
   zonas: {
@@ -151,6 +155,8 @@ export const AROMA_03: Layout = {
   lienzo: { ancho: 1080, alto: 1350 },
   margen: 4,
   cuando: 'Cuando el producto se disfruta con los sentidos —olor, vapor, antojo— y el gancho pinta la escena.',
+  angulo_camara: 'picado_suave',
+  decoracion: { tipo: 'destellos', intensidad: 'sutil' },
   requiere: ['producto'],
   zonas: {
     textos: {
@@ -180,6 +186,18 @@ export const LAYOUTS: Record<string, Layout> = {
   celebracion_02: CELEBRACION_02,
   aroma_03: AROMA_03,
 };
+
+// Angulos de camara del producto, de frente a cenital. "Parecido" = mismo o vecino en la escala.
+export const ANGULOS_CAMARA = ['nivel', 'picado_suave', 'picado_alto'];
+
+export function anguloCompatible(requerido: string, observado: string): boolean {
+  if (!requerido || !observado) return false;
+  if (requerido === observado) return true;
+  if (requerido === 'contrapicado' || observado === 'contrapicado') return false;
+  const a = ANGULOS_CAMARA.indexOf(requerido);
+  const b = ANGULOS_CAMARA.indexOf(observado);
+  return a >= 0 && b >= 0 && Math.abs(a - b) <= 1;
+}
 
 export type RolesColor = { acento: string | null; claro: string; oscuro: string; origen: 'paleta' | 'neutro' };
 
