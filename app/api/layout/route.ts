@@ -4,6 +4,16 @@ import { renderLayout, LAYOUTS, EXPECTATIVA } from '@/lib/layout';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+export async function GET() {
+  const layouts = Object.values(LAYOUTS).map((l) => ({
+    id: l.id,
+    nombre: l.nombre,
+    textos: Object.keys(l.zonas.textos),
+    medidas: l.lienzo,
+  }));
+  return NextResponse.json({ layouts });
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
