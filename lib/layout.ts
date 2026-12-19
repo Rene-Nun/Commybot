@@ -74,7 +74,7 @@ export const CELEBRACION_02: Layout = {
     textos: {
       frase_gancho: { x: 46.7, y: 5.2, w: 36.6, h: 20.4, rol: 'dominante', tamano: 8, min: 4, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', max_lineas: 3, max_caracteres: 36 },
       subtitulo: { x: 12.3, y: 29.7, w: 74, h: 4.9, rol: 'secundaria', tamano: 4.6, min: 3, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: 'acento', max_lineas: 1, max_caracteres: 40 },
-      descripcion: { ancla: 'abajo_derecha', angulo: -30, curva: -16, dx: 4, dy: -8, w: 30, rol: 'apoyo', tamano: 2.6, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30, max_lineas: 1 },
+      descripcion: { ancla: 'abajo_derecha', angulo: -30, curva: -16, dx: 2, dy: -10.5, w: 30, rol: 'apoyo', tamano: 2.3, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30, max_lineas: 1 },
       legales: { x: 13, y: 91.5, w: 74, h: 4.7, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#FFFFFF', max_lineas: 2, opcional: true },
     },
     producto: { x: 11.9, y: 43.2, w: 73.3, h: 40 },
