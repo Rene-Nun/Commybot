@@ -13,12 +13,16 @@ export type ZonaTexto = {
   min?: number;
   alineacion?: 'izq' | 'centro' | 'der';
   peso?: number;
+  familia?: string;
   color?: string;
   angulo?: number;
   curva?: number;
   dx?: number;
   dy?: number;
-  ancla?: 'abajo_izquierda';
+  ancla?: 'abajo_izquierda' | 'abajo_derecha';
+  max_lineas?: number;
+  max_caracteres?: number;
+  opcional?: boolean;
 };
 
 export type Layout = {
@@ -27,10 +31,11 @@ export type Layout = {
   nombre: string;
   lienzo: { ancho: number; alto: number };
   margen: number;
+  acento?: string;
   zonas: {
     textos: Record<string, ZonaTexto>;
     producto: ZonaCaja;
-    marco: { margen: number; grosor: number; radio: number; color?: string };
+    marco?: { margen: number; grosor: number; radio: number; color?: string };
     logo: ZonaCaja;
   };
 };
@@ -53,21 +58,49 @@ export const EXPECTATIVA: Layout = {
   },
 };
 
-export const LAYOUTS: Record<string, Layout> = { expectativa: EXPECTATIVA };
+export const CELEBRACION_02: Layout = {
+  id: 'celebracion_02',
+  nombre: 'Celebración',
+  ejemplos: {
+    frase_gancho: 'Juntos encendemos la ilusión',
+    subtitulo: 'Celebra esta época en Vips',
+    descripcion: 'Pavo en su jugo (120g)',
+    legales: 'Vigencia del 26 de octubre de 2026 al 10 de enero de 2027. Consulta términos y condiciones en vips.com.mx/terminosycondiciones',
+  },
+  lienzo: { ancho: 1080, alto: 1080 },
+  margen: 4,
+  acento: '#E8B33A',
+  zonas: {
+    textos: {
+      frase_gancho: { x: 46.7, y: 5.2, w: 36.6, h: 20.4, rol: 'dominante', tamano: 8, min: 4, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', max_lineas: 3, max_caracteres: 36 },
+      subtitulo: { x: 12.3, y: 29.7, w: 74, h: 4.9, rol: 'secundaria', tamano: 4.6, min: 3, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: 'acento', max_lineas: 1, max_caracteres: 40 },
+      descripcion: { ancla: 'abajo_derecha', angulo: -30, w: 17, rol: 'apoyo', tamano: 2.6, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30 },
+      legales: { x: 13, y: 91.5, w: 74, h: 4.7, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#FFFFFF', max_lineas: 2, opcional: true },
+    },
+    producto: { x: 11.9, y: 43.2, w: 73.3, h: 40 },
+    logo: { x: 18.7, y: 7.2, w: 24, h: 17.7 },
+  },
+};
+
+export const LAYOUTS: Record<string, Layout> = {
+  expectativa: EXPECTATIVA,
+  celebracion_02: CELEBRACION_02,
+};
 
 const PESOS = [400, 500, 600, 700, 800, 900];
-let fuentes: Record<number, string> | null = null;
+const fuentes = new Map<string, Record<number, string>>();
 
-async function cargarFuentes(): Promise<Record<number, string>> {
-  if (fuentes) return fuentes;
+async function cargarFamilia(slug: string): Promise<Record<number, string>> {
+  const ya = fuentes.get(slug);
+  if (ya) return ya;
   const map: Record<number, string> = {};
   await Promise.all(
     PESOS.map(async (peso) => {
-      const url = 'https://cdn.jsdelivr.net/npm/@fontsource/inter/files/inter-latin-' + peso + '-normal.woff';
+      const url = 'https://cdn.jsdelivr.net/npm/@fontsource/' + slug + '/files/' + slug + '-latin-' + peso + '-normal.woff';
       try {
         const res = await fetch(url);
         if (!res.ok) { map[peso] = 'sans-serif'; return; }
-        const alias = 'lx' + peso;
+        const alias = 'lx-' + slug + '-' + peso;
         const ok = GlobalFonts.register(Buffer.from(await res.arrayBuffer()), alias);
         map[peso] = ok ? alias : 'sans-serif';
       } catch {
@@ -75,7 +108,7 @@ async function cargarFuentes(): Promise<Record<number, string>> {
       }
     })
   );
-  fuentes = map;
+  fuentes.set(slug, map);
   return map;
 }
 
@@ -119,12 +152,44 @@ function rectRedondo(ctx: any, x: number, y: number, w: number, h: number, r: nu
   ctx.closePath();
 }
 
+function mejorCorte(ctx: any, palabras: string[], n: number): string[] {
+  const m = palabras.length;
+  if (n <= 1 || m <= 1) return [palabras.join(' ')];
+  if (n >= m) return palabras.slice();
+  let mejor: string[] = [palabras.join(' ')];
+  let mejorMax = Infinity;
+  const cortes: number[] = [];
+  const probar = () => {
+    const topes = [0, ...cortes, m];
+    const lineas: string[] = [];
+    let maxW = 0;
+    for (let i = 0; i < topes.length - 1; i++) {
+      const ln = palabras.slice(topes[i], topes[i + 1]).join(' ');
+      lineas.push(ln);
+      const w = ctx.measureText(ln).width;
+      if (w > maxW) maxW = w;
+    }
+    if (maxW < mejorMax) { mejorMax = maxW; mejor = lineas; }
+  };
+  const buscar = (desde: number, quedan: number) => {
+    if (quedan === 0) { probar(); return; }
+    for (let i = desde; i <= m - quedan; i++) {
+      cortes.push(i);
+      buscar(i + 1, quedan - 1);
+      cortes.pop();
+    }
+  };
+  buscar(1, n - 1);
+  return mejor;
+}
+
 export type Medida = {
   id: string;
   rol: string;
   px: number;
   px_original: number;
   lineas: number;
+  familia: string;
   caja: { x: number; y: number; w: number; h: number };
   contraste: number;
 };
@@ -133,7 +198,7 @@ export type Reporte = {
   layout: string;
   lienzo: { ancho: number; alto: number };
   textos: Medida[];
-  marco: { x: number; y: number; w: number; h: number };
+  marco: { x: number; y: number; w: number; h: number } | null;
   logo: { x: number; y: number; w: number; h: number; presente: boolean };
   fallos: string[];
   ok: boolean;
@@ -144,11 +209,12 @@ export async function renderLayout(input: {
   foto: string;
   logo?: string;
   textos: Record<string, string>;
+  acento?: string;
 }): Promise<{ png: Buffer; reporte: Reporte }> {
   const L = input.layout;
   const W = L.lienzo.ancho;
   const H = L.lienzo.alto;
-  const fam = await cargarFuentes();
+  const acento = input.acento || L.acento || '#E11D48';
 
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d') as any;
@@ -187,19 +253,28 @@ export async function renderLayout(input: {
 
   const zP = L.zonas.producto;
   const mz = L.zonas.marco;
-  const marco = {
-    x: ((zP.x - mz.margen) / 100) * W,
-    y: ((zP.y - mz.margen) / 100) * H,
-    w: ((zP.w + 2 * mz.margen) / 100) * W,
-    h: ((zP.h + 2 * mz.margen) / 100) * H,
-  };
+  let marco: { x: number; y: number; w: number; h: number } | null = null;
+  if (mz) {
+    marco = {
+      x: ((zP.x - mz.margen) / 100) * W,
+      y: ((zP.y - mz.margen) / 100) * H,
+      w: ((zP.w + 2 * mz.margen) / 100) * W,
+      h: ((zP.h + 2 * mz.margen) / 100) * H,
+    };
+    ctx.save();
+    ctx.strokeStyle = mz.color || '#FFFFFF';
+    ctx.lineWidth = (mz.grosor / 100) * W;
+    rectRedondo(ctx, marco.x, marco.y, marco.w, marco.h, (mz.radio / 100) * W);
+    ctx.stroke();
+    ctx.restore();
+  }
 
-  ctx.save();
-  ctx.strokeStyle = mz.color || '#FFFFFF';
-  ctx.lineWidth = (mz.grosor / 100) * W;
-  rectRedondo(ctx, marco.x, marco.y, marco.w, marco.h, (mz.radio / 100) * W);
-  ctx.stroke();
-  ctx.restore();
+  const refBox = marco || {
+    x: (zP.x / 100) * W,
+    y: (zP.y / 100) * H,
+    w: (zP.w / 100) * W,
+    h: (zP.h / 100) * H,
+  };
 
   const medidas: Medida[] = [];
   const cajas: { id: string; x: number; y: number; w: number; h: number }[] = [];
@@ -207,11 +282,20 @@ export async function renderLayout(input: {
   for (const id of Object.keys(L.zonas.textos)) {
     const z = L.zonas.textos[id];
     const txt = (input.textos[id] || '').trim();
-    if (!txt) { fallos.push('falta texto: ' + id); continue; }
+    if (!txt) {
+      if (!z.opcional) fallos.push('falta texto: ' + id);
+      continue;
+    }
+    if (z.max_caracteres && txt.length > z.max_caracteres) {
+      fallos.push('excede caracteres: ' + id + ' (' + txt.length + '/' + z.max_caracteres + ')');
+    }
 
+    const slug = z.familia || 'inter';
+    const fm = await cargarFamilia(slug);
     const peso = z.peso || (z.rol === 'dominante' ? 900 : z.rol === 'secundaria' ? 600 : 500);
-    const ft = familia(fam, peso);
-    const color = z.color || '#FFFFFF';
+    const ft = familia(fm, peso);
+    if (ft === 'sans-serif') fallos.push('fuente no disponible: ' + slug);
+    const color = z.color === 'acento' ? acento : (z.color || '#FFFFFF');
     const anchoZona = (z.w / 100) * W;
     const pxOriginal = (z.tamano / 100) * W;
     let px = pxOriginal;
@@ -229,29 +313,30 @@ export async function renderLayout(input: {
     }
     if (wTxt > anchoZona) {
       const palabras = txt.split(/\s+/);
-      let mejor: string[] = [txt];
-      let mejorMax = wTxt;
-      for (let i = 1; i < palabras.length; i++) {
-        const a = palabras.slice(0, i).join(' ');
-        const b = palabras.slice(i).join(' ');
-        ponerFont();
-        const wm = Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
-        if (wm < mejorMax) { mejorMax = wm; mejor = [a, b]; }
+      const maxL = Math.max(1, z.max_lineas ?? 2);
+      lineas = mejorCorte(ctx, palabras, Math.min(maxL, palabras.length));
+      ponerFont();
+      wTxt = 0;
+      for (const ln of lineas) {
+        const wl = ctx.measureText(ln).width;
+        if (wl > wTxt) wTxt = wl;
       }
-      lineas = mejor;
-      wTxt = mejorMax;
     }
 
     const altoLinea = px * 1.05;
     const altoTxt = altoLinea * lineas.length;
+    if (z.h && altoTxt > (z.h / 100) * H + 2) fallos.push('no cabe en alto: ' + id);
     let caja = { x: 0, y: 0, w: wTxt, h: altoTxt };
 
     if (z.angulo) {
       const g = (z.angulo * Math.PI) / 180;
       const cu = Math.cos(g);
       const su = Math.sin(g);
-      const ax = marco.x - (mz.grosor / 100) * W + ((z.dx ?? 0) / 100) * W;
-      const ay = marco.y + marco.h + ((z.dy ?? 0) / 100) * H;
+      const borde = mz ? (mz.grosor / 100) * W : 0;
+      const dxp = ((z.dx ?? 0) / 100) * W;
+      const dyp = ((z.dy ?? 0) / 100) * H;
+      const ax = z.ancla === 'abajo_derecha' ? refBox.x + refBox.w + dxp : refBox.x - borde + dxp;
+      const ay = refBox.y + refBox.h + dyp;
       const sx = ax - wTxt * cu;
       const sy = ay - wTxt * su;
       ctx.save();
@@ -309,7 +394,7 @@ export async function renderLayout(input: {
     const contraste = razon(lt, lumFondo(caja.x, caja.y, caja.w, caja.h));
     if (contraste < 4.5) fallos.push('contraste ' + id + ': ' + contraste.toFixed(2));
 
-    medidas.push({ id, rol: z.rol, px: Math.round(px), px_original: Math.round(pxOriginal), lineas: lineas.length, caja, contraste: Math.round(contraste * 100) / 100 });
+    medidas.push({ id, rol: z.rol, px: Math.round(px), px_original: Math.round(pxOriginal), lineas: lineas.length, familia: slug, caja, contraste: Math.round(contraste * 100) / 100 });
     cajas.push({ id, ...caja });
   }
 
@@ -356,7 +441,7 @@ export async function renderLayout(input: {
       layout: L.id,
       lienzo: { ancho: W, alto: H },
       textos: medidas,
-      marco: { x: Math.round(marco.x), y: Math.round(marco.y), w: Math.round(marco.w), h: Math.round(marco.h) },
+      marco: marco ? { x: Math.round(marco.x), y: Math.round(marco.y), w: Math.round(marco.w), h: Math.round(marco.h) } : null,
       logo,
       fallos,
       ok: fallos.length === 0,
