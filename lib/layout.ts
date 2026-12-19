@@ -23,6 +23,7 @@ export type ZonaTexto = {
   max_lineas?: number;
   max_caracteres?: number;
   opcional?: boolean;
+  pide?: string;
 };
 
 export type Variante = { id: string; nombre?: string; cambios: Record<string, any> };
@@ -35,6 +36,9 @@ export type Layout = {
   lienzo: { ancho: number; alto: number };
   margen: number;
   acento?: string;
+  cuando?: string;
+  requiere?: string[];
+  contrato_foto?: { zonas_libres: ZonaCaja[]; nota?: string };
   zonas: {
     textos: Record<string, ZonaTexto>;
     producto: ZonaCaja;
@@ -49,15 +53,21 @@ export const EXPECTATIVA: Layout = {
   ejemplos: { frase_inicial: 'Lo que vi…', remate: 'Lo que tomé', descripcion: 'Enchiladas Suizas 3 pzas.' },
   lienzo: { ancho: 1080, alto: 1350 },
   margen: 4,
+  cuando: 'Cuando el gancho compara lo que el cliente imagina con lo que de verdad recibe.',
+  requiere: ['producto'],
   zonas: {
     textos: {
-      frase_inicial: { x: 10, y: 5.5, w: 60, rol: 'secundaria', tamano: 6, min: 3.5, alineacion: 'izq', peso: 600, color: '#FFFFFF' },
-      remate: { x: 22.5, y: 20, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: '#FFFFFF' },
-      descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: -16, dx: -2, dy: -5, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: '#FFFFFF' },
+      frase_inicial: { x: 10, y: 5.5, w: 60, rol: 'secundaria', tamano: 6, min: 3.5, alineacion: 'izq', peso: 600, color: '#FFFFFF', pide: 'La expectativa, en primera persona y breve; deja la idea abierta.' },
+      remate: { x: 22.5, y: 20, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: '#FFFFFF', pide: 'La respuesta corta y concreta a esa expectativa; la palabra más fuerte al final.' },
+      descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: -16, dx: -2, dy: -5, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: '#FFFFFF', pide: 'Nombre del platillo o producto y porción o medida si la hay.' },
     },
     producto: { x: 31.5, y: 30, w: 40, h: 43 },
     marco: { margen: 1.6, grosor: 0.7, radio: 4, color: '#FFFFFF' },
     logo: { x: 39.4, y: 82.5, w: 24, h: 11 },
+  },
+  contrato_foto: {
+    zonas_libres: [{ x: 0, y: 0, w: 100, h: 27 }, { x: 0, y: 76, w: 100, h: 24 }],
+    nota: 'El producto queda dentro del marco; el tercio de arriba y la franja de abajo, limpios.',
   },
 };
 
@@ -73,15 +83,21 @@ export const CELEBRACION_02: Layout = {
   lienzo: { ancho: 1080, alto: 1080 },
   margen: 4,
   acento: '#E8B33A',
+  cuando: 'Cuando la promoción es de temporada o celebración y el mensaje es emocional.',
+  requiere: ['producto'],
   zonas: {
     textos: {
-      frase_gancho: { x: 46.7, y: 5.2, w: 36.6, h: 20.4, rol: 'dominante', tamano: 8, min: 4, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', max_lineas: 3, max_caracteres: 36 },
-      subtitulo: { x: 12.3, y: 29.7, w: 74, h: 4.9, rol: 'secundaria', tamano: 4.6, min: 3, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: 'acento', max_lineas: 1, max_caracteres: 40 },
-      descripcion: { ancla: 'abajo_derecha', angulo: -30, curva: -16, dx: 2, dy: -10.5, w: 30, rol: 'apoyo', tamano: 2.3, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30, max_lineas: 1 },
-      legales: { x: 13, y: 91.5, w: 74, h: 4.7, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#FFFFFF', max_lineas: 2, opcional: true },
+      frase_gancho: { x: 46.7, y: 5.2, w: 36.6, h: 20.4, rol: 'dominante', tamano: 8, min: 4, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: '#FFFFFF', max_lineas: 3, max_caracteres: 36, pide: 'Frase de temporada o celebración que invite a compartir; puede ocupar hasta 3 líneas.' },
+      subtitulo: { x: 12.3, y: 29.7, w: 74, h: 4.9, rol: 'secundaria', tamano: 4.6, min: 3, alineacion: 'centro', peso: 700, familia: 'playfair-display', color: 'acento', max_lineas: 1, max_caracteres: 40, pide: 'Invitación corta que nombre la marca o el lugar.' },
+      descripcion: { ancla: 'abajo_derecha', angulo: -30, curva: -16, dx: 2, dy: -10.5, w: 30, rol: 'apoyo', tamano: 2.3, min: 2, alineacion: 'izq', peso: 500, familia: 'inter', color: '#FFFFFF', max_caracteres: 30, max_lineas: 1, pide: 'Nombre del producto y porción, peso o medida.' },
+      legales: { x: 13, y: 91.5, w: 74, h: 4.7, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, familia: 'inter', color: '#FFFFFF', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promoción; vacío si no hay datos.' },
     },
     producto: { x: 11.9, y: 43.2, w: 73.3, h: 40 },
     logo: { x: 18.7, y: 7.2, w: 24, h: 17.7 },
+  },
+  contrato_foto: {
+    zonas_libres: [{ x: 0, y: 0, w: 100, h: 36 }],
+    nota: 'El producto ocupa la franja central; el tercio superior queda libre para logo y titular.',
   },
   variantes: [
     { id: 'espejo_logo_titular', nombre: 'Logo a la derecha, titular a la izquierda', cambios: {
