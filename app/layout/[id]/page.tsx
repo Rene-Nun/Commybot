@@ -6,10 +6,26 @@ import type { CSSProperties } from 'react';
 
 type Meta = { id: string; nombre: string; textos: string[]; ejemplos?: Record<string, string> };
 
-function leer(file: File): Promise<string> {
+function leer(file: File, maxLado: number, tipo: string, calidad: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, maxLado / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * k));
+        const h = Math.max(1, Math.round(img.height * k));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        if (!ctx) { resolve(String(r.result)); return; }
+        ctx.drawImage(img, 0, 0, w, h);
+        try { resolve(c.toDataURL(tipo, calidad)); } catch { resolve(String(r.result)); }
+      };
+      img.onerror = () => reject(new Error('No se pudo leer la imagen'));
+      img.src = String(r.result);
+    };
     r.onerror = () => reject(new Error('No se pudo leer el archivo'));
     r.readAsDataURL(file);
   });
@@ -72,8 +88,12 @@ export default function Page() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ layout: id, foto, logo: logo || undefined, textos }),
       });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error || 'Error');
+      const cuerpo = await res.text();
+      let j: any;
+      try { j = JSON.parse(cuerpo); } catch {
+        throw new Error('El servidor respondió ' + res.status + ' (envío demasiado grande o servicio caído)');
+      }
+      if (!res.ok) throw new Error(j.error || 'Error ' + res.status);
       setOut(j.image);
       setRep(j.reporte);
     } catch (e) {
@@ -100,11 +120,11 @@ export default function Page() {
 
       <label style={{ fontSize: 13, fontWeight: 600 }}>Foto (escena sin texto)</label>
       <input style={{ ...campo, marginBottom: 10 }} type="file" accept="image/*"
-        onChange={async (e) => { const f = e.target.files?.[0]; if (f) setFoto(await leer(f)); }} />
+        onChange={async (e) => { const f = e.target.files?.[0]; if (f) setFoto(await leer(f, 1600, 'image/jpeg', 0.85)); }} />
 
       <label style={{ fontSize: 13, fontWeight: 600 }}>Logo (opcional, PNG)</label>
       <input style={{ ...campo, marginBottom: 10 }} type="file" accept="image/*"
-        onChange={async (e) => { const f = e.target.files?.[0]; if (f) setLogo(await leer(f)); else setLogo(''); }} />
+        onChange={async (e) => { const f = e.target.files?.[0]; if (f) setLogo(await leer(f, 600, 'image/png', 1)); else setLogo(''); }} />
 
       {zonas.map((z) => (
         <div key={z}>
