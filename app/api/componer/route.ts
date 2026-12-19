@@ -118,7 +118,12 @@ export async function POST(req: Request) {
       : [];
 
     // 1) Layout y textos: /api/pieza
-    const origin = new URL(req.url).origin;
+    let origin = '';
+    try {
+      origin = new URL(req.url).origin;
+    } catch {
+      origin = 'https://' + (process.env.VERCEL_URL || 'commybot.vercel.app');
+    }
     const tPieza = Date.now();
     const pres = await fetch(origin + '/api/pieza', {
       method: 'POST',
@@ -298,7 +303,7 @@ export async function POST(req: Request) {
       intentos_recreacion: intentosRecreacion,
       verificacion,
       modelo_imagen: MODELO_IMAGEN,
-      image: 'data:image/png;base64,' + out.png.toString('base64'),
+      ...(body.sin_imagen ? {} : { image: 'data:image/png;base64,' + out.png.toString('base64') }),
       ...(body.ver_escena ? { escena: escenaFinal } : {}),
       reporte: out.reporte,
       tiempos,
