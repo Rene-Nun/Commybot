@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import type { CSSProperties } from 'react';
 
 function leer(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -11,7 +12,7 @@ function leer(file: File): Promise<string> {
   });
 }
 
-const campo = {
+const campo: CSSProperties = {
   width: '100%',
   padding: 10,
   border: '1px solid #ccc',
