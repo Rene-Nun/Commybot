@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { CSSProperties } from 'react';
 
-type Meta = { id: string; nombre: string; textos: string[]; ejemplos?: Record<string, string>; variantes?: { id: string; nombre: string }[] };
+type Meta = { id: string; nombre: string; textos: string[]; ejemplos?: Record<string, string>; variantes?: { id: string; nombre: string }[]; prueba?: { paleta?: string[]; fuentes?: { exhibicion?: string; apoyo?: string } } | null };
 
 function leer(file: File, maxLado: number, tipo: string, calidad: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -52,6 +52,8 @@ export default function Page() {
   const [meta, setMeta] = useState<Meta[]>([]);
   const [textos, setTextos] = useState<Record<string, string>>({});
   const [variante, setVariante] = useState('');
+  const [paleta, setPaleta] = useState('');
+  const [fuentesSel, setFuentesSel] = useState('');
   const [foto, setFoto] = useState('');
   const [logo, setLogo] = useState('');
   const [out, setOut] = useState('');
@@ -72,6 +74,8 @@ export default function Page() {
           for (const z of m.textos) t[z] = base[z] || '';
           setTextos(t);
           setVariante('');
+          setPaleta('');
+          setFuentesSel('');
         }
       })
       .catch(() => {});
@@ -88,7 +92,7 @@ export default function Page() {
       const res = await fetch('/api/layout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layout: id, foto, logo: logo || undefined, textos, variante: variante || undefined }),
+        body: JSON.stringify({ layout: id, foto, logo: logo || undefined, textos, variante: variante || undefined, paleta: paleta.trim() || undefined, tono: fuentesSel && fuentesSel !== 'prueba' ? fuentesSel : undefined, fuentes: fuentesSel === 'prueba' ? actual?.prueba?.fuentes : undefined }),
       });
       const cuerpo = await res.text();
       let j: any;
@@ -132,6 +136,26 @@ export default function Page() {
           </select>
         </>
       ) : null}
+
+      <label style={{ fontSize: 13, fontWeight: 600 }}>Colores de la marca (hex separados por coma; vacío = blanco y negro)</label>
+      <input style={{ ...campo, marginBottom: 6 }} value={paleta}
+        onChange={(e) => setPaleta(e.target.value)} placeholder="#E8B33A, #FFF8E7, #2B1B12" />
+      {actual && actual.prueba && actual.prueba.paleta && actual.prueba.paleta.length ? (
+        <button onClick={() => { setPaleta((actual.prueba?.paleta || []).join(', ')); setFuentesSel('prueba'); }}
+          style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc', background: '#f5f5f5', fontSize: 13 }}>
+          Usar datos de prueba del layout (referencia)
+        </button>
+      ) : <div style={{ height: 6 }} />}
+
+      <label style={{ fontSize: 13, fontWeight: 600 }}>Fuentes</label>
+      <select style={{ ...campo, marginBottom: 10 }} value={fuentesSel} onChange={(e) => setFuentesSel(e.target.value)}>
+        <option value="">Neutral (moderno)</option>
+        <option value="clasico">Clásico (Playfair Display + Inter)</option>
+        <option value="moderno">Moderno (Montserrat + Inter)</option>
+        <option value="juvenil">Juvenil (Poppins + Inter)</option>
+        <option value="impacto">Impacto (Oswald + Inter)</option>
+        {actual && actual.prueba && actual.prueba.fuentes ? <option value="prueba">Fuentes de prueba del layout</option> : null}
+      </select>
 
       <label style={{ fontSize: 13, fontWeight: 600 }}>Foto (escena sin texto)</label>
       <input style={{ ...campo, marginBottom: 10 }} type="file" accept="image/*"
