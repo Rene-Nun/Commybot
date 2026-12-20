@@ -37,6 +37,15 @@ const campo: CSSProperties = {
   boxSizing: 'border-box',
 };
 
+function limpiar(j: any) {
+  if (!j) return j;
+  const c = { ...j };
+  delete c.foto_mejorada;
+  delete c.image;
+  delete c.escena;
+  return c;
+}
+
 export default function Page() {
   const [layouts, setLayouts] = useState<{ id: string; nombre: string }[]>([]);
   const [contexto, setContexto] = useState('');
@@ -48,7 +57,9 @@ export default function Page() {
   const [foto, setFoto] = useState('');
   const [logo, setLogo] = useState('');
   const [cargando, setCargando] = useState(false);
+  const [etapa, setEtapa] = useState('');
   const [res, setRes] = useState<any>(null);
+  const [fases, setFases] = useState<any[]>([]);
   const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -58,42 +69,80 @@ export default function Page() {
       .catch(() => {});
   }, []);
 
+  async function post(body: any) {
+    const r = await fetch('/api/componer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const txt = await r.text();
+    let j: any;
+    try { j = JSON.parse(txt); } catch {
+      throw new Error('El servidor respondió ' + r.status + ' (se cortó la espera o el envío es demasiado grande)');
+    }
+    if (!r.ok) {
+      const e: any = new Error(j.error || 'Error ' + r.status);
+      e.payload = j;
+      throw e;
+    }
+    return j;
+  }
+
   async function componer() {
     setErr('');
     setRes(null);
+    setFases([]);
     if (!contexto.trim()) { setErr('Escribe la promoción'); return; }
     if (!foto) { setErr('Elige la foto del producto'); return; }
     setCargando(true);
+    const acum: any[] = [];
     try {
-      const r = await fetch('/api/componer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contexto,
-          giro: giro || undefined,
-          tono: tono || undefined,
-          paleta: paleta.trim() || undefined,
-          layout: layoutSel || undefined,
-          foto,
-          logo: logo || undefined,
-          ver_escena: verEscena || undefined,
-        }),
-      });
-      const cuerpo = await r.text();
-      let j: any;
-      try { j = JSON.parse(cuerpo); } catch {
-        throw new Error('El servidor respondió ' + r.status + ' (envío demasiado grande o servicio caído)');
+      setEtapa('Leyendo la foto, eligiendo layout y escribiendo textos…');
+      const A = await post({ fase: 'preparar', contexto, giro: giro || undefined, tono: tono || undefined, paleta: paleta.trim() || undefined, layout: layoutSel || undefined, foto });
+      acum.push(limpiar(A));
+      setFases(acum.slice());
+      const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, escena: A.escena, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
+
+      setEtapa(A.compatible ? 'Generando la escena con tu producto…' : 'Recreando el producto y verificando su fidelidad…');
+      const B = await post({ fase: 'generar', compatible: A.compatible, ...comun });
+      acum.push(limpiar(B));
+      setFases(acum.slice());
+
+      if (B.fase === 'final') {
+        setRes(B);
+      } else if (B.fase === 'reintento') {
+        setEtapa('La recreación no pasó la verificación; un último intento…');
+        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], ...comun });
+        acum.push(limpiar(C));
+        setFases(acum.slice());
+        if (C.fase === 'final') {
+          setRes(C);
+        } else if (C.fase === 'fidelidad_fallida') {
+          setEtapa('Segunda falla de fidelidad; integro la foto original mejorada…');
+          const D = await post({ fase: 'respaldo', verificacion: C.verificacion, ...comun });
+          acum.push(limpiar(D));
+          setFases(acum.slice());
+          setRes(D);
+        } else {
+          setRes(C);
+        }
+      } else {
+        setRes(B);
       }
-      if (!r.ok) {
-        setRes(j);
-        throw new Error(j.error || 'Error ' + r.status);
-      }
-      setRes(j);
-    } catch (e) {
+    } catch (e: any) {
       setErr(e instanceof Error ? e.message : 'Error');
+      if (e && e.payload) {
+        acum.push(limpiar(e.payload));
+        setFases(acum.slice());
+        setRes(e.payload);
+      }
     }
+    setEtapa('');
     setCargando(false);
   }
+
+  const totalMs = fases.reduce((s, f) => s + Number((f && f.tiempos && f.tiempos.total_ms) || 0), 0);
+  const totalUsd = fases.reduce((s, f) => s + Number((f && f.costo && f.costo.usd) || 0), 0);
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto', padding: 16, fontFamily: 'system-ui, sans-serif' }}>
@@ -144,6 +193,7 @@ export default function Page() {
         {cargando ? 'Componiendo…' : 'Componer pieza'}
       </button>
 
+      {etapa ? <p style={{ fontSize: 14, color: '#555', marginTop: 12 }}>{etapa}</p> : null}
       {err ? <p style={{ color: '#c00', marginTop: 12 }}>{err}</p> : null}
 
       {res && res.image ? (
@@ -151,7 +201,7 @@ export default function Page() {
           <p style={{ fontSize: 13 }}>
             Layout: <b>{res.pieza?.layout}</b> · Ruta: <b>{res.ruta}</b> · Recreación: {res.intentos_recreacion} intento(s) ·
             Foto: {res.analisis?.angulo} / {res.analisis?.calidad} / completo: {String(res.analisis?.completo)} ·
-            Total: {Math.round((res.tiempos?.total_ms || 0) / 100) / 10} s · ~USD {res.costo?.usd}
+            Total: {Math.round(totalMs / 100) / 10} s · ~USD {Math.round(totalUsd * 10000) / 10000}
           </p>
           <img src={res.image} alt="pieza" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
           {res.escena ? (
@@ -160,10 +210,13 @@ export default function Page() {
               <img src={res.escena} alt="escena" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
             </>
           ) : null}
-          <pre style={{ background: '#f5f5f5', padding: 12, borderRadius: 8, overflow: 'auto', fontSize: 12 }}>
-            {JSON.stringify({ pieza: res.pieza, analisis: res.analisis, ruta: res.ruta, intentos_recreacion: res.intentos_recreacion, verificacion: res.verificacion, tiempos: res.tiempos, costo: res.costo, reporte: res.reporte }, null, 2)}
-          </pre>
         </div>
+      ) : null}
+
+      {fases.length ? (
+        <pre style={{ background: '#f5f5f5', padding: 12, borderRadius: 8, overflow: 'auto', fontSize: 12, marginTop: 12 }}>
+          {JSON.stringify({ fases, final: res ? limpiar(res) : null }, null, 2)}
+        </pre>
       ) : null}
     </div>
   );
