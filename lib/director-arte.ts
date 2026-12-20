@@ -78,6 +78,7 @@ async function pedir(key: string, contenido: unknown[], evitar: string[]): Promi
   const texto = evitar.length
     ? INSTRUCCION + '\n\nYa hiciste estas piezas para este negocio; no las repitas: ' + evitar.slice(-4).join(' | ').slice(0, 600)
     : INSTRUCCION;
+  const diag: string[] = [];
 
   for (const model of MODELS) {
     try {
@@ -93,30 +94,32 @@ async function pedir(key: string, contenido: unknown[], evitar: string[]): Promi
       });
       if (!res.ok) {
         let cuerpo = '';
-        try { cuerpo = (await res.text()).slice(0, 120); } catch { /* sin cuerpo */ }
-        ultimoDiagnosticoDirector = model + ' respondió ' + res.status + ': ' + cuerpo;
+        try { cuerpo = (await res.text()).slice(0, 110); } catch { /* sin cuerpo */ }
+        diag.push(model + ' respondió ' + res.status + ': ' + cuerpo);
         continue;
       }
       const data = await res.json();
       const raw = data?.choices?.[0]?.message?.content;
+      const finish = data?.choices?.[0]?.finish_reason || '';
       const t = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.map((p: { text?: string }) => p?.text || '').join(' ') : '';
       const m = t.match(/{[\s\S]*}/);
       if (!m) {
-        ultimoDiagnosticoDirector = model + ' sin JSON: ' + String(t || '').slice(0, 140);
+        diag.push(model + ' sin JSON (finish: ' + finish + '): ' + String(t || '').slice(0, 120));
         continue;
       }
       let parsed: { conceptos?: unknown } | null = null;
       try { parsed = JSON.parse(m[0]) as { conceptos?: unknown }; } catch {
-        ultimoDiagnosticoDirector = model + ' JSON incompleto: ' + String(t || '').slice(0, 140);
+        diag.push(model + ' JSON incompleto (finish: ' + finish + ', ' + String(t || '').length + ' chars): ' + String(t || '').slice(-110));
         continue;
       }
       const lista = normalizar(parsed?.conceptos);
       if (lista.length) { ultimoDiagnosticoDirector = ''; return lista; }
-      ultimoDiagnosticoDirector = model + ' devolvió conceptos sin escena';
+      diag.push(model + ' devolvió conceptos sin escena');
     } catch (e) {
-      ultimoDiagnosticoDirector = model + ' error: ' + (e instanceof Error ? e.message : 'desconocido');
+      diag.push(model + ' error: ' + (e instanceof Error ? e.message : 'desconocido'));
     }
   }
+  ultimoDiagnosticoDirector = diag.join(' | ').slice(0, 400);
   return [];
 }
 
