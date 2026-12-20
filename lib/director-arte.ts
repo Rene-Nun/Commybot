@@ -47,6 +47,7 @@ export type Entrada = {
   brief?: unknown;
   anteriores?: string[];
   productos?: string[];
+  contrato?: string;
 };
 
 function limpiar(v: unknown, max: number): string {
@@ -76,10 +77,10 @@ function normalizar(crudos: unknown): Omit<Concepto, 'novedad'>[] {
 // Ultimo motivo por el que el director no devolvio conceptos (para diagnostico de la ruta /api/componer).
 export let ultimoDiagnosticoDirector = '';
 
-async function pedir(key: string, contenido: unknown[], evitar: string[]): Promise<Omit<Concepto, 'novedad'>[]> {
-  const texto = evitar.length
-    ? INSTRUCCION + '\n\nYa hiciste estas piezas para este negocio; no las repitas: ' + evitar.slice(-4).join(' | ').slice(0, 600)
-    : INSTRUCCION;
+async function pedir(key: string, contenido: unknown[], evitar: string[], contrato?: string): Promise<Omit<Concepto, 'novedad'>[]> {
+  let texto = INSTRUCCION;
+  if (contrato) texto += '\n\n' + contrato + '\nEscribe el campo "fondo" con el ambiente acomodado a esas zonas.';
+  if (evitar.length) texto += '\n\nYa hiciste estas piezas para este negocio; no las repitas: ' + evitar.slice(-4).join(' | ').slice(0, 600);
   const diag: string[] = [];
 
   for (const model of MODELS) {
@@ -164,7 +165,7 @@ export async function conceptos(e: Entrada): Promise<Concepto[]> {
     ...(datos ? [{ type: 'text', text: datos }] : []),
   ];
 
-  let crudos = await pedir(e.key, contenido, anteriores);
+  let crudos = await pedir(e.key, contenido, anteriores, e.contrato);
   if (!crudos.length) return [];
 
   let lista: Concepto[] = crudos.map((c) => ({ ...c, novedad: novedad(c.escena + ' ' + c.idea, anteriores) }));
@@ -172,7 +173,7 @@ export async function conceptos(e: Entrada): Promise<Concepto[]> {
 
   // Si todos se parecen a lo anterior, se pide una vez más con el aviso.
   if (!buenos.length && anteriores.length) {
-    crudos = await pedir(e.key, contenido, [...anteriores, ...lista.map((c) => c.escena)]);
+    crudos = await pedir(e.key, contenido, [...anteriores, ...lista.map((c) => c.escena)], e.contrato);
     if (crudos.length) {
       lista = crudos.map((c) => ({ ...c, novedad: novedad(c.escena + ' ' + c.idea, anteriores) }));
       buenos = lista.filter((c) => c.novedad >= UMBRALES.novedad);
