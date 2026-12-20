@@ -138,7 +138,7 @@ function contratoFondo(L: Layout): string {
   const libres = (L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(L, z));
   const f: string[] = [];
   f.push('El fondo se ve detrás de un layout con estas zonas (porcentajes del ancho y alto de la imagen).');
-  f.push('Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto se ve la mesa lisa y desnuda (sin platos, sin comida y sin objetos), continua y limpia: es la zona despejada donde después se agrega el producto.');
+  f.push('Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie continua y despejada donde se posa el producto.');
   for (const z of libres) {
     f.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto queda una zona tranquila y despejada para el texto o el logo del layout.');
   }
@@ -155,7 +155,7 @@ function promptEscenaDe(b: Base, motivo?: string): string {
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
   frases.push('Ambiente: ' + b.fondo + '.');
-  frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente. Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto se ve solo la superficie de la mesa, lisa y desnuda (sin platos, sin comida y sin objetos), continua y limpia, con espacio libre.');
+  frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente. Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto se ve la superficie de la mesa vacía, continua y limpia, con espacio libre.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
@@ -326,7 +326,10 @@ async function validarEscenaContrato(
     if (!v.ok) mp.push('no se pudo revisar la escena');
     else {
       if (!v.lienzo) mp.push('la imagen es una sola toma continua que llena todo el cuadro, sin franjas ni bloques');
-      if (!v.zona_producto) mp.push(vacia ? 'la zona del producto se ve como superficie vacía y despejada' : 'el producto se ve completo y dentro de su zona');
+      if (!v.zona_producto) {
+        const obs = String(v.motivo || '').replace(/\s+/g, ' ').trim();
+        mp.push(vacia ? ('la zona del producto debe verse como superficie de mesa vacía y despejada' + (obs ? '; en el intento anterior: ' + obs : '')) : 'el producto se ve completo y dentro de su zona');
+      }
     }
     motivoPrompt = mp.join('; ').slice(0, 300);
   }
