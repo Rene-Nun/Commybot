@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, type AnalisisFoto, type VerificacionFidelidad, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar } from '@/lib/foto-producto';
+import { recortarYMejorar, prepararFotoFiel } from '@/lib/foto-producto';
 import { conceptos } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -326,6 +326,8 @@ async function faseRecrear(body: any) {
   if ('error' in ctx) return ctx.error;
   const { pieza, L, base, analisis, fotoMejorada, tiempos, conteo, t0 } = ctx;
   const faltas = Array.isArray(body.faltas) ? body.faltas.map(String).filter(Boolean).slice(0, 6) : [];
+  const previos = body.intentos_previos === undefined ? 1 : Math.max(0, Number(body.intentos_previos) || 0);
+  const intentosHechos = previos + 1;
 
   const t = Date.now();
   const candidata = await generarImg(promptRecrearDe(base, String(analisis.descripcion || ''), faltas), fotoMejorada, conteo);
@@ -336,8 +338,7 @@ async function faseRecrear(body: any) {
   if (v.ok) contarUsoVL(conteo, v.uso);
 
   if (v.ok && v.fiel) {
-    const previos = body.intentos_previos === undefined ? 1 : Math.max(0, Number(body.intentos_previos) || 0);
-    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: previos + 1, verificacion: v }, tiempos, conteo, t0);
+    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v }, tiempos, conteo, t0);
   }
   tiempos.total_ms = Date.now() - t0;
   const completo = body.analisis && body.analisis.completo === true;
@@ -347,6 +348,7 @@ async function faseRecrear(body: any) {
         error: 'La recreación del producto no pasó la verificación de fidelidad y la foto original está cortada. Sube otra foto del producto donde se vea completo.',
         fase: 'requiere_otra_foto',
         requiere_otra_foto: true,
+        intentos: intentosHechos,
         verificacion: v,
         tiempos,
         costo: costoDe(conteo),
@@ -357,22 +359,30 @@ async function faseRecrear(body: any) {
   return NextResponse.json({
     fase: 'fidelidad_fallida',
     requiere_otra_foto: false,
+    intentos: intentosHechos,
     verificacion: v,
     tiempos,
     costo: costoDe(conteo),
   });
 }
 
-// Fase 4 (solo tras doble fallo de fidelidad y original completa): integra la original mejorada.
+// Fase 4 (solo tras doble fallo de fidelidad y original completa): compone con la foto real
+// mejorada, sin volver a llamar al modelo de imagen. El producto es fiel por construccion.
 async function faseRespaldo(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, fotoMejorada, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, fotoMejorada, tiempos, conteo, t0 } = ctx;
   const t = Date.now();
-  const escenaFinal = await generarImg(promptIntegrarDe(base), fotoMejorada, conteo);
-  tiempos.escena_ms = Date.now() - t;
+  const escenaFinal = await prepararFotoFiel(fotoMejorada, L.lienzo.ancho, L.lienzo.alto);
+  tiempos.encaje_ms = Date.now() - t;
   const verificacion = body.verificacion && typeof body.verificacion === 'object' ? (body.verificacion as VerificacionFidelidad) : null;
-  return componer(body, L, pieza, escenaFinal, { ruta: 'original_mejorada_tras_fallo', intentos: 2, verificacion }, tiempos, conteo, t0);
+  const intentos = Math.max(1, Number(body.intentos_previos) || 1);
+  return componer(body, L, pieza, escenaFinal, {
+    ruta: 'original_mejorada_tras_fallo',
+    intentos,
+    verificacion,
+    aviso: 'La recreación no pasó la verificación de fidelidad; se compuso tu foto original mejorada, sin IA.',
+  }, tiempos, conteo, t0);
 }
 
 async function componer(
@@ -380,7 +390,7 @@ async function componer(
   L: Layout,
   pieza: any,
   escenaFinal: string,
-  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null },
+  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string },
   tiempos: Record<string, number>,
   conteo: Conteo,
   t0: number
@@ -407,6 +417,7 @@ async function componer(
     ruta: extra.ruta,
     intentos_recreacion: extra.intentos,
     verificacion: extra.verificacion,
+    ...(extra.aviso ? { aviso: extra.aviso } : {}),
     modelo_imagen: MODELO_IMAGEN,
     ...(body.sin_imagen ? {} : { image: 'data:image/png;base64,' + out.png.toString('base64') }),
     ...(body.ver_escena ? { escena: escenaFinal } : {}),
