@@ -16,6 +16,7 @@ export type ZonaTexto = {
   familia?: string;
   fuente?: 'exhibicion' | 'apoyo';
   color?: string;
+  color_fijo?: boolean;
   angulo?: number;
   curva?: number;
   dx?: number;
@@ -161,7 +162,7 @@ export const AROMA_03: Layout = {
   zonas: {
     textos: {
       frase_gancho: { x: 12, y: 7.3, w: 76.3, h: 11.7, rol: 'dominante', tamano: 6, min: 3.5, alineacion: 'centro', peso: 700, fuente: 'exhibicion', color: 'claro', colores_linea: ['claro', 'acento'], max_lineas: 2, max_caracteres: 44, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Frase de dos lineas que pinta el antojo o la escena; la segunda linea es la mas fuerte.' },
-      descripcion: { x: 22.1, y: 82.8, w: 15.3, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, fuente: 'apoyo', color: 'oscuro', max_lineas: 3, max_caracteres: 36, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
+      descripcion: { x: 22.1, y: 82.8, w: 15.3, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, fuente: 'apoyo', color: 'claro', color_fijo: true, max_lineas: 3, max_caracteres: 36, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
       legales: { x: 21.3, y: 94.1, w: 57.5, h: 3.4, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, fuente: 'apoyo', color: 'oscuro', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promocion; vacio si no hay datos.' },
     },
     producto: { x: 28.1, y: 67, w: 43.2, h: 19.4 },
@@ -702,20 +703,23 @@ export async function renderLayout(input: {
       const rgbDecl: [number, number, number] = claridad >= 0.35 ? [0, 0, 0] : [255, 255, 255];
       // Antes de usar velo: cambiar solo las lineas que no alcanzan contraste al contrario
       // del fondo de esa zona (blanco o negro, el que contraste mejor).
-      const hsS = hexDecl.slice();
-      let reemplazadas = 0;
-      for (let i = 0; i < numLineasColor; i++) {
-        const box = cajaLinea(i);
-        const fondo = lumFondo(box.x, box.y, box.w, box.h);
-        const propio = razon(luminancia(hsS[i]), fondo);
-        if (propio >= umbralContraste) continue;
-        const cw = razon(luminancia(blanco), fondo);
-        const cb = razon(luminancia(negro), fondo);
-        hsS[i] = cw >= cb ? blanco : negro;
-        reemplazadas++;
-      }
-      if (reemplazadas > 0) {
-        planes.push({ hs: hsS, origen: reemplazadas === numLineasColor ? 'neutro' : 'mixto', velo: null });
+      // Si el layout declara color_fijo, el color es una decision de direccion de arte y no se cambia.
+      if (!z.color_fijo) {
+        const hsS = hexDecl.slice();
+        let reemplazadas = 0;
+        for (let i = 0; i < numLineasColor; i++) {
+          const box = cajaLinea(i);
+          const fondo = lumFondo(box.x, box.y, box.w, box.h);
+          const propio = razon(luminancia(hsS[i]), fondo);
+          if (propio >= umbralContraste) continue;
+          const cw = razon(luminancia(blanco), fondo);
+          const cb = razon(luminancia(negro), fondo);
+          hsS[i] = cw >= cb ? blanco : negro;
+          reemplazadas++;
+        }
+        if (reemplazadas > 0) {
+          planes.push({ hs: hsS, origen: reemplazadas === numLineasColor ? 'neutro' : 'mixto', velo: null });
+        }
       }
       // El velo declarado o neutro es el ultimo recurso, solo si ni el color ni el neutro alcanzan.
       if (!veloFijo && vD) planes.push({ hs: hexDecl, origen: origenDecl, velo: vD });
@@ -724,12 +728,14 @@ export async function renderLayout(input: {
       }
     }
 
-    planes.push({ hs: Array.from({ length: numLineasColor }, () => blanco), origen: 'neutro', velo: null });
-    planes.push({ hs: Array.from({ length: numLineasColor }, () => negro), origen: 'neutro', velo: null });
-    const tinteNeutro: [number, number, number] = lumFondo(caja.x, caja.y, caja.w, caja.h) < 0.5 ? [0, 0, 0] : [255, 255, 255];
-    const hexNeutro = tinteNeutro[0] === 0 ? blanco : negro;
-    for (const alfa of [0.45, 0.62, 0.78]) {
-      planes.push({ hs: Array.from({ length: numLineasColor }, () => hexNeutro), origen: 'neutro', velo: veloGeom('neutro', alfa, tinteNeutro) });
+    if (!z.color_fijo) {
+      planes.push({ hs: Array.from({ length: numLineasColor }, () => blanco), origen: 'neutro', velo: null });
+      planes.push({ hs: Array.from({ length: numLineasColor }, () => negro), origen: 'neutro', velo: null });
+      const tinteNeutro: [number, number, number] = lumFondo(caja.x, caja.y, caja.w, caja.h) < 0.5 ? [0, 0, 0] : [255, 255, 255];
+      const hexNeutro = tinteNeutro[0] === 0 ? blanco : negro;
+      for (const alfa of [0.45, 0.62, 0.78]) {
+        planes.push({ hs: Array.from({ length: numLineasColor }, () => hexNeutro), origen: 'neutro', velo: veloGeom('neutro', alfa, tinteNeutro) });
+      }
     }
 
     let elegidoPlan = planes[0];
