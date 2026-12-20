@@ -204,8 +204,7 @@ export async function validarEscena(o: {
   lineas.push('zonas_texto: true si las zonas de texto tienen fondo tranquilo y liso.');
   lineas.push('ajenos: true si hay comida, platos o productos ajenos al anuncio y al ambiente pedido (por ejemplo otro platillo en primer plano).');
   lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
-  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: lineas.join('
-') }], 220);
+  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: lineas.join('\n') }], 220);
   const obj = r.obj || {};
   const si = (x: unknown) => x === true || x === 'true';
   return {
