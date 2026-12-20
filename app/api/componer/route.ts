@@ -175,12 +175,13 @@ function promptRecrearDe(b: Base, descripcion: string, faltas?: string[], motivo
   const libres = (b.L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(b.L, z));
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
-  frases.push('Imagen 1 es la foto de referencia del producto' + (descripcion ? ': ' + descripcion : '') + '.');
-  frases.push('Imagen 2 es la composición final: la escena del anuncio con el producto ya colocado en su lugar.');
+  frases.push('Imagen 1 es la foto de referencia del producto. Imagen 2 es la composición final: la escena del anuncio con el producto ya colocado en su lugar y a su tamaño final.');
   frases.push(
-    'Recrea el producto de Imagen 1 tal como se ve y se describe, con la misma forma, el mismo número de piezas, los mismos componentes, colores y vajilla; colócalo en Imagen 2 en el mismo lugar y con el mismo tamaño que ocupa ahí, apoyado en la mesa con la perspectiva de la escena y su sombra de contacto. Si hay empaque, conserva el mismo texto de la etiqueta.'
+    'Recrea el producto de Imagen 1 en el mismo lugar y con el mismo tamaño que ocupa en Imagen 2, integrado a la mesa con su sombra de contacto y con el ángulo de cámara de la escena: ' +
+      (descripcion || 'el producto de la referencia') +
+      '. Conserva el mismo número de piezas, los mismos colores y, si hay empaque, el mismo texto de la etiqueta.'
   );
-  frases.push('El resto de la escena de Imagen 2 (la mesa, el ambiente, la luz y las zonas despejadas) queda igual; el producto se ve completo dentro de la zona del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto.');
+  frases.push('El resto de la escena de Imagen 2 (la mesa, el ambiente, la luz y las zonas despejadas) queda igual; el producto queda completo dentro de la zona que ocupa en Imagen 2 (del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto).');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
@@ -416,29 +417,27 @@ async function fasePreparar(req: Request, body: any) {
   conteo.direccion_llamada += 1;
 
   const tPrep = Date.now();
-  // Primero se lee la foto: su descripcion del producto entra a la redaccion para que la
-  // "descripcion" de la pieza nombre lo que de verdad se ve.
-  const analisisCrudo = await analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: '' });
-  const productoFoto = analisisCrudo.ok && analisisCrudo.descripcion ? analisisCrudo.descripcion : '';
-  const pz = await fetch(origin + '/api/pieza', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contexto,
-      giro: body.giro,
-      tono: body.tono,
-      brief: body.brief,
-      anteriores: body.anteriores,
-      layout: body.layout,
-      ...(productoFoto ? { producto: productoFoto } : {}),
-    }),
-  })
-    .then(async (r) => {
-      let j: any = null;
-      try { j = await r.json(); } catch {}
-      return { ok: r.ok, j };
+  const [pz, analisisCrudo] = await Promise.all([
+    fetch(origin + '/api/pieza', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contexto,
+        giro: body.giro,
+        tono: body.tono,
+        brief: body.brief,
+        anteriores: body.anteriores,
+        layout: body.layout,
+      }),
     })
-    .catch(() => ({ ok: false, j: null }));
+      .then(async (r) => {
+        let j: any = null;
+        try { j = await r.json(); } catch {}
+        return { ok: r.ok, j };
+      })
+      .catch(() => ({ ok: false, j: null })),
+    analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: '' }),
+  ]);
   let analisis: AnalisisFoto = analisisCrudo;
 
   if (!pz.ok || !pz.j || !pz.j.layout || !LAYOUTS[pz.j.layout]) {

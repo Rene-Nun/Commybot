@@ -92,14 +92,14 @@ export async function analizarFotoProducto(o: { key: string; foto: string; angul
     'calidad: buena si está nítida y bien iluminada; regular si es aceptable; mala si está borrosa, oscura, movida o con mucho ruido.',
     'completo: true si el producto entero se ve dentro del cuadro sin cortes ni partes tapadas; false si está cortado o tapado.',
     'caja: rectángulo que encierra al producto, como [x, y, ancho, alto] en porcentaje del ancho y alto de la foto (0 a 100); null si no se ve producto.',
-    'descripcion: describe el producto tal como se ve, para que otra persona pueda dibujarlo sin ver la foto. Empieza por qué es y en qué se sirve (sándwich abierto, hamburguesa, pizza, vaso, caja...); luego cada componente visible por capas o por partes, con su forma, color y textura (pan, relleno, cubierta, guarnición, vajilla); al final cuántas piezas hay. No supongas ingredientes que no se distinguen y no describas la mesa ni el fondo. Si tiene empaque, escribe el texto legible de la etiqueta. Máximo 75 palabras.',
+    'descripcion: qué es el producto y sus elementos visibles (ingredientes o componentes, cuántas piezas, colores, forma); si tiene empaque, escribe el texto legible de la etiqueta; máximo 60 palabras.',
     'piezas: número de piezas o porciones que se cuentan del producto, o null si no aplica.',
   ].join('\n');
 
   const r = await preguntar(o.key, [
     { type: 'image_url', image_url: { url: foto } },
     { type: 'text', text: texto },
-  ], 480);
+  ], 400);
 
   const obj = r.obj || {};
   const ang = typeof obj.angulo === 'string' ? obj.angulo.trim() : '';
