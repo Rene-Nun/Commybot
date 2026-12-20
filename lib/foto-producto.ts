@@ -107,3 +107,110 @@ export function cajaEnRecorte(caja: Caja | null): Caja | null {
     (caja[3] / rh) * 100,
   ];
 }
+
+// Recorte por contorno: quita el fondo de la foto del producto (crecimiento de region desde los
+// bordes hacia adentro). Devuelve PNG con transparencia. Si el resultado es improbable (no
+// encuentra producto o se come toda la foto), devuelve la foto original y ok:false.
+export type ResultadoContorno = { foto: string; ok: boolean; cobertura: number; motivo?: string };
+
+export async function recortarContorno(dataUrl: string): Promise<ResultadoContorno> {
+  try {
+    const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
+    const img = await loadImage(Buffer.from(b64, 'base64'));
+    const lado = Math.max(img.width, img.height);
+    const k = lado > 320 ? 320 / lado : 1;
+    const w = Math.max(8, Math.round(img.width * k));
+    const h = Math.max(8, Math.round(img.height * k));
+    const chico = createCanvas(w, h);
+    const cctx = chico.getContext('2d') as any;
+    cctx.drawImage(img, 0, 0, w, h);
+    const id = cctx.getImageData(0, 0, w, h);
+    const d = id.data as Uint8ClampedArray;
+    const n = w * h;
+
+    // Color de fondo: mediana del anillo del borde.
+    const borde = Math.max(2, Math.round(Math.min(w, h) * 0.02));
+    const rs: number[] = [];
+    const gs: number[] = [];
+    const bs: number[] = [];
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        if (x >= borde && x < w - borde && y >= borde && y < h - borde) continue;
+        const i = (y * w + x) * 4;
+        rs.push(d[i]); gs.push(d[i + 1]); bs.push(d[i + 2]);
+      }
+    }
+    const med = (a: number[]) => { a.sort((p, q) => p - q); return a[Math.floor(a.length / 2)] || 0; };
+    const br = med(rs), bg = med(gs), bb = med(bs);
+
+    const fondo = new Uint8Array(n);
+    const cola: number[] = [];
+    const TOL_REF = 46;
+    const TOL_LOCAL = 16;
+    const cerca = (i: number, r: number, g: number, b: number, tol: number): boolean => {
+      if (Math.abs(d[i] - r) > tol || Math.abs(d[i + 1] - g) > tol || Math.abs(d[i + 2] - b) > tol) return false;
+      return true;
+    };
+    const empujar = (p: number) => { if (!fondo[p]) { fondo[p] = 1; cola.push(p); } };
+    for (let x = 0; x < w; x++) { empujar(x); empujar((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { empujar(y * w); empujar(y * w + w - 1); }
+    let cabeza = 0;
+    while (cabeza < cola.length) {
+      const p = cola[cabeza++];
+      const x = p % w;
+      const y = (p / w) | 0;
+      const i4 = p * 4;
+      const r0 = d[i4], g0 = d[i4 + 1], b0 = d[i4 + 2];
+      const vecinos = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
+      for (const q of vecinos) {
+        if (q < 0 || fondo[q]) continue;
+        const q4 = q * 4;
+        if (cerca(q4, br, bg, bb, TOL_REF) || cerca(q4, r0, g0, b0, TOL_LOCAL)) empujar(q);
+      }
+    }
+
+    // El producto es el componente conectado mas grande de lo que no es fondo.
+    const visto = new Uint8Array(n);
+    let mejor: number[] = [];
+    for (let p = 0; p < n; p++) {
+      if (fondo[p] || visto[p]) continue;
+      const comp: number[] = [];
+      const c2: number[] = [p];
+      visto[p] = 1;
+      let h2 = 0;
+      while (h2 < c2.length) {
+        const q = c2[h2++];
+        comp.push(q);
+        const x = q % w;
+        const y = (q / w) | 0;
+        const vs = [x > 0 ? q - 1 : -1, x < w - 1 ? q + 1 : -1, y > 0 ? q - w : -1, y < h - 1 ? q + w : -1];
+        for (const t of vs) {
+          if (t < 0 || fondo[t] || visto[t]) continue;
+          visto[t] = 1;
+          c2.push(t);
+        }
+      }
+      if (comp.length > mejor.length) mejor = comp;
+    }
+    const cobertura = mejor.length / n;
+    if (cobertura < 0.04 || cobertura > 0.96) {
+      return { foto: dataUrl, ok: false, cobertura: Math.round(cobertura * 1000) / 1000, motivo: 'contorno_improbable' };
+    }
+
+    const mascara = createCanvas(w, h);
+    const mctx = mascara.getContext('2d') as any;
+    const mid = mctx.createImageData(w, h);
+    for (const p of mejor) mid.data[p * 4 + 3] = 255;
+    mctx.putImageData(mid, 0, 0);
+
+    const salida = createCanvas(img.width, img.height);
+    const sctx = salida.getContext('2d') as any;
+    sctx.drawImage(img, 0, 0, img.width, img.height);
+    sctx.globalCompositeOperation = 'destination-in';
+    sctx.imageSmoothingEnabled = true;
+    sctx.drawImage(mascara, 0, 0, w, h, 0, 0, img.width, img.height);
+    return { foto: 'data:image/png;base64,' + salida.toBuffer('image/png').toString('base64'), ok: true, cobertura: Math.round(cobertura * 1000) / 1000 };
+  } catch (e) {
+    return { foto: dataUrl, ok: false, cobertura: 0, motivo: e instanceof Error ? e.message.slice(0, 120) : 'error' };
+  }
+}
