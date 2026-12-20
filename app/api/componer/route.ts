@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
-import { analizarFotoProducto, verificarFidelidad, validarEscena, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
+import { analizarFotoProducto, verificarFidelidad, validarEscena, reboxProducto, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
 import { recortarYMejorar, cajaEnRecorte, recortarContorno } from '@/lib/foto-producto';
-import { conceptos } from '@/lib/director-arte';
+import { conceptos, ultimoDiagnosticoDirector } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -281,7 +281,7 @@ async function fasePreparar(req: Request, body: any) {
   conteo.direccion_llamada += 1;
 
   const tPrep = Date.now();
-  const [pz, analisis, csConceptos] = await Promise.all([
+  const [pz, analisisCrudo, csConceptos] = await Promise.all([
     fetch(origin + '/api/pieza', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -313,6 +313,7 @@ async function fasePreparar(req: Request, body: any) {
     }).catch(() => []),
   ]);
   tiempos.preparacion_ms = Date.now() - tPrep;
+  let analisis: AnalisisFoto = analisisCrudo;
 
   if (!pz.ok || !pz.j || !pz.j.layout || !LAYOUTS[pz.j.layout]) {
     return NextResponse.json({ error: (pz.j && pz.j.error) || 'No se pudo elegir layout ni textos' }, { status: 502 });
@@ -322,6 +323,22 @@ async function fasePreparar(req: Request, body: any) {
   const anguloReq = L.angulo_camara || 'picado_suave';
   if (analisis.ok) contarUsoVL(conteo, analisis.uso);
   let motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
+  if (motivoClas === 'cortada_por_el_marco' && analisis.completo === true && analisis.caja) {
+    // Contradiccion: el analisis dice completo pero la caja toca el borde del cuadro.
+    // Se pide una vez la caja corregida que encierre todo el producto.
+    const tRb = Date.now();
+    const rb = await reboxProducto({ key: DASHSCOPE_API_KEY, foto, caja: analisis.caja as [number, number, number, number] });
+    tiempos.recaja_ms = Date.now() - tRb;
+    if (rb.ok) contarUsoVL(conteo, rb.uso);
+    if (rb.ok && rb.caja) {
+      analisis = { ...analisis, caja: rb.caja };
+      if (rb.completa === false) {
+        motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
+      } else {
+        motivoClas = 'ok';
+      }
+    }
+  }
   if (motivoClas === 'ok' && !anguloCompatible(anguloReq, analisis.angulo)) motivoClas = 'angulo';
   const compatible = motivoClas === 'ok';
 
@@ -332,8 +349,13 @@ async function fasePreparar(req: Request, body: any) {
   tiempos.recorte_ms = Date.now() - tRec;
 
   let escena = csConceptos.length ? csConceptos[0].escena : '';
+  const escenaOrigen = escena ? 'director' : 'respaldo';
+  const escenaDiagnostico = escena ? '' : String(ultimoDiagnosticoDirector || '').slice(0, 200);
   if (!escena) {
-    escena = 'El producto en su ambiente natural de venta' + (body.giro ? ', propio de un negocio de ' + String(body.giro) : '') + '; luz natural y creíble';
+    const partes: string[] = ['El anuncio promete: "' + contexto.slice(0, 140) + '"'];
+    if (body.giro) partes.push('un negocio de ' + String(body.giro));
+    if (body.tono) partes.push('tono ' + String(body.tono));
+    escena = partes.join('; ') + '. El local a la hora de venta, luz natural de día, la mesa o el mostrador del negocio';
   }
   tiempos.total_ms = Date.now() - t0;
 
@@ -348,6 +370,8 @@ async function fasePreparar(req: Request, body: any) {
     contorno: { ok: contorno.ok, cobertura: contorno.cobertura, motivo: contorno.motivo || '' },
     caja_mejorada: cajaMejorada,
     escena,
+    escena_origen: escenaOrigen,
+    escena_diagnostico: escenaDiagnostico,
     tiempos,
     costo: costoDe(conteo),
   });
