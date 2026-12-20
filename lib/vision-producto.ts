@@ -170,6 +170,7 @@ export type ValidacionEscena = {
   zona_producto: boolean;
   zonas_texto: boolean;
   ajenos: boolean;
+  escala: boolean;
   motivo: string;
   uso: Uso;
   ms: number;
@@ -206,11 +207,12 @@ export async function validarEscena(o: {
     lineas.push('Ambiente que pidió el anuncio: ' + o.ambiente + '. Los objetos y alimentos que pertenecen a ese ambiente no son ajenos.');
   }
   lineas.push('Devuelve SOLO JSON con esta forma:');
-  lineas.push('{"lienzo":true|false,"zona_producto":true|false,"zonas_texto":true|false,"ajenos":true|false,"motivo":"..."}');
+  lineas.push('{"lienzo":true|false,"zona_producto":true|false,"zonas_texto":true|false,"ajenos":true|false,"escala":true|false,"motivo":"..."}');
   lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
   lineas.push('zona_producto: true si esa zona cumple lo que se pide arriba.');
   lineas.push('zonas_texto: true si las zonas de texto tienen fondo tranquilo y liso.');
   lineas.push('ajenos: true si hay comida, platos o productos que no son del anuncio ni del ambiente pedido (por ejemplo otro platillo en primer plano).');
+  lineas.push('escala: true si la escena está tomada a la distancia de una foto de celular a un producto servido, de modo que un producto real ocuparía la zona del producto y los objetos del ambiente (servilleta, vaso, maceta, silla, vetas de la mesa) guardan esa proporción; false si la mesa o los objetos se ven gigantes o diminutos respecto de esa zona.');
   lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
   const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: lineas.join('\n') }], 220);
   const obj = r.obj || {};
@@ -221,6 +223,7 @@ export async function validarEscena(o: {
     zona_producto: si(obj.zona_producto),
     zonas_texto: si(obj.zonas_texto),
     ajenos: si(obj.ajenos),
+    escala: si(obj.escala),
     motivo: typeof obj.motivo === 'string' ? obj.motivo.replace(/\s+/g, ' ').trim().slice(0, 240) : '',
     uso: r.uso,
     ms: r.ms,

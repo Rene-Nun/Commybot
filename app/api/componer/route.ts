@@ -152,9 +152,9 @@ function contratoFondo(L: Layout): string {
   f.push('El fondo se ve detrás de un layout con estas zonas (porcentajes del ancho y alto de una foto cuadrada).');
   f.push('Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie continua y despejada donde se posa el producto.');
   for (const z of libres) {
-    f.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto queda la banda tranquila y despejada que va debajo del titular.');
+    f.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto queda la banda tranquila y despejada del titular.');
   }
-  f.push('Los objetos del ambiente se acomodan alrededor de esas zonas, en los bordes y las esquinas.');
+  f.push('Los objetos del ambiente se acomodan alrededor de esas zonas, en los bordes y las esquinas, y guardan proporción con el producto real que ocupará esa superficie (por ejemplo, el tamaño de un plato servido).');
   return f.join(' ');
 }
 
@@ -172,6 +172,7 @@ function promptEscenaDe(b: Base, motivo?: string): string {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
   frases.push('El ambiente de ese lugar se ve alrededor de esas zonas.');
+  frases.push('La toma está a la distancia de una foto de celular a un producto servido: la zona despejada tiene el tamaño real de ese producto y todo el ambiente guarda esa proporción.');
   frases.push('La toma es con ' + b.anguloTexto + ', a la altura de esa superficie.');
   frases.push('La paleta dominante es la del lugar; ' + (b.paleta.length ? b.paleta.join(', ') : 'los colores del negocio') + ' solo como acento.');
   if (motivo) frases.push('Corrige respecto del intento anterior: ' + motivo + '.');
@@ -217,13 +218,14 @@ async function validarEscenaContrato(
   });
   tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - t);
   if (v.ok) contarUsoVL(conteo, v.uso);
-  const bien = v.ok && v.lienzo && v.zona_producto && v.zonas_texto && !v.ajenos;
+  const bien = v.ok && v.lienzo && v.zona_producto && v.zonas_texto && !v.ajenos && v.escala;
   if (v.ok && !bien) {
     const partes: string[] = [];
     if (!v.lienzo) partes.push('no llena el cuadro');
     if (!v.zona_producto) partes.push('zona del producto');
     if (!v.zonas_texto) partes.push('zonas de texto');
     if (v.ajenos) partes.push('productos ajenos');
+    if (!v.escala) partes.push('escala y perspectiva');
     v.motivo = (v.motivo ? v.motivo + ' ' : '') + '(' + partes.join(', ') + ')';
   }
   return { ok: bien, val: v.ok ? v : null, motivo: bien ? '' : v.motivo || 'sin respuesta de la revisión' };
@@ -481,9 +483,10 @@ async function faseGenerar(body: any) {
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
+  let valEscena: { ok: boolean; val: ValidacionEscena | null; motivo: string } | null = null;
   if (v.ok && v.fiel) {
-    const sv = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
-    if (sv.ok) {
+    valEscena = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
+    if (valEscena.ok) {
       return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null }, tiempos, conteo, t0);
     }
   }
@@ -492,6 +495,7 @@ async function faseGenerar(body: any) {
     fase: 'reintento',
     intentos: 1,
     verificacion: v,
+    validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, revisado: valEscena.val } : null,
     tiempos,
     costo: costoDe(conteo),
   });
@@ -515,22 +519,26 @@ async function faseRecrear(body: any) {
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
+  let valEscena: { ok: boolean; val: ValidacionEscena | null; motivo: string } | null = null;
   if (v.ok && v.fiel) {
-    const sv = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
-    if (sv.ok) {
+    valEscena = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
+    if (valEscena.ok) {
       return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null }, tiempos, conteo, t0);
     }
   }
   tiempos.total_ms = Date.now() - t0;
   const completo = body.analisis && body.analisis.completo === true;
+  const falloEscena = !!(v.ok && v.fiel && valEscena && !valEscena.ok);
+  const motivoFallo = falloEscena ? 'La recreación fue fiel pero no cumplió el contrato de escena' : 'La recreación del producto no pasó la verificación de fidelidad';
   if (!completo) {
     return NextResponse.json(
       {
-        error: 'La recreación del producto no pasó la verificación de fidelidad y la foto original está cortada. Sube otra foto del producto donde se vea completo.',
+        error: motivoFallo + ', y la foto original está cortada. Sube otra foto del producto donde se vea completo.',
         fase: 'requiere_otra_foto',
         requiere_otra_foto: true,
         intentos: intentosHechos,
         verificacion: v,
+        validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, revisado: valEscena.val } : null,
         tiempos,
         costo: costoDe(conteo),
       },
@@ -542,6 +550,7 @@ async function faseRecrear(body: any) {
     requiere_otra_foto: false,
     intentos: intentosHechos,
     verificacion: v,
+    validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, revisado: valEscena.val } : null,
     tiempos,
     costo: costoDe(conteo),
   });
@@ -578,7 +587,9 @@ async function faseRespaldo(body: any) {
     verificacion,
     fotoCaja,
     fondo: g.fondo,
-    aviso: 'La recreación no pasó la verificación de fidelidad; se compuso tu foto original mejorada sobre una escena nueva.',
+    aviso: verificacion && verificacion.fiel === true
+      ? 'La recreación fue fiel pero no cumplió el contrato de escena; se compuso tu foto original mejorada sobre una escena nueva.'
+      : 'La recreación no pasó la verificación de fidelidad; se compuso tu foto original mejorada sobre una escena nueva.',
   }, tiempos, conteo, t0);
 }
 

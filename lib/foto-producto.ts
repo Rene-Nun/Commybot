@@ -118,9 +118,9 @@ export async function recortarContorno(dataUrl: string): Promise<ResultadoContor
     const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
     const img = await loadImage(Buffer.from(b64, 'base64'));
     const lado = Math.max(img.width, img.height);
-    const k = lado > 320 ? 320 / lado : 1;
-    const w = Math.max(8, Math.round(img.width * k));
-    const h = Math.max(8, Math.round(img.height * k));
+    const k = lado > 420 ? 420 / lado : 1;
+    const w = Math.max(12, Math.round(img.width * k));
+    const h = Math.max(12, Math.round(img.height * k));
     const chico = createCanvas(w, h);
     const cctx = chico.getContext('2d') as any;
     cctx.drawImage(img, 0, 0, w, h);
@@ -128,29 +128,43 @@ export async function recortarContorno(dataUrl: string): Promise<ResultadoContor
     const d = id.data as Uint8ClampedArray;
     const n = w * h;
 
-    // Color de fondo: mediana del anillo del borde.
-    const borde = Math.max(2, Math.round(Math.min(w, h) * 0.02));
-    const rs: number[] = [];
-    const gs: number[] = [];
-    const bs: number[] = [];
-    for (let y = 0; y < h; y += 2) {
-      for (let x = 0; x < w; x += 2) {
+    // Prototipos del fondo: los colores dominantes del anillo del borde (la mesa, el mantel, la
+    // pared). Se juntan los grupos que cubren el 70% de ese anillo.
+    const borde = Math.max(3, Math.round(Math.min(w, h) * 0.025));
+    const bins = new Map<number, { r: number; g: number; b: number; c: number }>();
+    let total = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
         if (x >= borde && x < w - borde && y >= borde && y < h - borde) continue;
-        const i = (y * w + x) * 4;
-        rs.push(d[i]); gs.push(d[i + 1]); bs.push(d[i + 2]);
+        const i4 = (y * w + x) * 4;
+        const r = d[i4], g = d[i4 + 1], b = d[i4 + 2];
+        const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+        const e = bins.get(key);
+        if (e) { e.r += r; e.g += g; e.b += b; e.c += 1; } else { bins.set(key, { r, g, b, c: 1 }); }
+        total++;
       }
     }
-    const med = (a: number[]) => { a.sort((p, q) => p - q); return a[Math.floor(a.length / 2)] || 0; };
-    const br = med(rs), bg = med(gs), bb = med(bs);
+    const grupos = Array.from(bins.values()).sort((a, b2) => b2.c - a.c);
+    const protos: [number, number, number][] = [];
+    let acum = 0;
+    for (const g of grupos) {
+      protos.push([g.r / g.c, g.g / g.c, g.b / g.c]);
+      acum += g.c;
+      if (acum >= total * 0.7 || protos.length >= 6) break;
+    }
+    const TOL = 36;
+    const esFondo = (i4: number): boolean => {
+      const r = d[i4], g = d[i4 + 1], b = d[i4 + 2];
+      for (const p of protos) {
+        if (Math.abs(r - p[0]) <= TOL && Math.abs(g - p[1]) <= TOL && Math.abs(b - p[2]) <= TOL) return true;
+      }
+      return false;
+    };
 
+    // Crecimiento desde el borde usando esos prototipos, sin arrastre por tonos vecinos: un
+    // borde suave ya no deja que el fondo se coma el plato ni la comida.
     const fondo = new Uint8Array(n);
     const cola: number[] = [];
-    const TOL_REF = 46;
-    const TOL_LOCAL = 16;
-    const cerca = (i: number, r: number, g: number, b: number, tol: number): boolean => {
-      if (Math.abs(d[i] - r) > tol || Math.abs(d[i + 1] - g) > tol || Math.abs(d[i + 2] - b) > tol) return false;
-      return true;
-    };
     const empujar = (p: number) => { if (!fondo[p]) { fondo[p] = 1; cola.push(p); } };
     for (let x = 0; x < w; x++) { empujar(x); empujar((h - 1) * w + x); }
     for (let y = 0; y < h; y++) { empujar(y * w); empujar(y * w + w - 1); }
@@ -159,39 +173,74 @@ export async function recortarContorno(dataUrl: string): Promise<ResultadoContor
       const p = cola[cabeza++];
       const x = p % w;
       const y = (p / w) | 0;
-      const i4 = p * 4;
-      const r0 = d[i4], g0 = d[i4 + 1], b0 = d[i4 + 2];
       const vecinos = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
       for (const q of vecinos) {
         if (q < 0 || fondo[q]) continue;
-        const q4 = q * 4;
-        if (cerca(q4, br, bg, bb, TOL_REF) || cerca(q4, r0, g0, b0, TOL_LOCAL)) empujar(q);
+        if (esFondo(q * 4)) empujar(q);
       }
     }
 
-    // El producto es el componente conectado mas grande de lo que no es fondo.
-    const visto = new Uint8Array(n);
-    let mejor: number[] = [];
-    for (let p = 0; p < n; p++) {
-      if (fondo[p] || visto[p]) continue;
-      const comp: number[] = [];
-      const c2: number[] = [p];
-      visto[p] = 1;
-      let h2 = 0;
-      while (h2 < c2.length) {
-        const q = c2[h2++];
-        comp.push(q);
-        const x = q % w;
-        const y = (q / w) | 0;
-        const vs = [x > 0 ? q - 1 : -1, x < w - 1 ? q + 1 : -1, y > 0 ? q - w : -1, y < h - 1 ? q + w : -1];
-        for (const t of vs) {
-          if (t < 0 || fondo[t] || visto[t]) continue;
-          visto[t] = 1;
-          c2.push(t);
+    const componenteMayor = (unos: Uint8Array): number[] => {
+      const visto = new Uint8Array(n);
+      let mayor: number[] = [];
+      for (let p = 0; p < n; p++) {
+        if (!unos[p] || visto[p]) continue;
+        const comp: number[] = [p];
+        const c2: number[] = [p];
+        visto[p] = 1;
+        let h2 = 0;
+        while (h2 < c2.length) {
+          const q = c2[h2++];
+          const x = q % w;
+          const y = (q / w) | 0;
+          const vs = [x > 0 ? q - 1 : -1, x < w - 1 ? q + 1 : -1, y > 0 ? q - w : -1, y < h - 1 ? q + w : -1];
+          for (const t of vs) {
+            if (t < 0 || !unos[t] || visto[t]) continue;
+            visto[t] = 1;
+            comp.push(t);
+            c2.push(t);
+          }
         }
+        if (comp.length > mayor.length) mayor = comp;
       }
-      if (comp.length > mejor.length) mejor = comp;
+      return mayor;
+    };
+
+    const unos = new Uint8Array(n);
+    for (let p = 0; p < n; p++) if (!fondo[p]) unos[p] = 1;
+    let mejor = componenteMayor(unos);
+    if (!mejor.length) return { foto: dataUrl, ok: false, cobertura: 0, motivo: 'contorno_vacio' };
+
+    // Cierre de la mascara (dilatar y erosionar 1 px) para suavizar dientes y huecos pequenos.
+    const m = new Uint8Array(n);
+    for (const p of mejor) m[p] = 1;
+    const dil = new Uint8Array(n);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (!m[p]) continue;
+        dil[p] = 1;
+        if (x > 0) dil[p - 1] = 1;
+        if (x < w - 1) dil[p + 1] = 1;
+        if (y > 0) dil[p - w] = 1;
+        if (y < h - 1) dil[p + w] = 1;
+      }
     }
+    const cerr = new Uint8Array(n);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (!dil[p]) continue;
+        if (x > 0 && !dil[p - 1]) continue;
+        if (x < w - 1 && !dil[p + 1]) continue;
+        if (y > 0 && !dil[p - w]) continue;
+        if (y < h - 1 && !dil[p + w]) continue;
+        cerr[p] = 1;
+      }
+    }
+    const mejor2 = componenteMayor(cerr);
+    if (mejor2.length) mejor = mejor2;
+
     const cobertura = mejor.length / n;
     if (cobertura < 0.04 || cobertura > 0.96) {
       return { foto: dataUrl, ok: false, cobertura: Math.round(cobertura * 1000) / 1000, motivo: 'contorno_improbable' };

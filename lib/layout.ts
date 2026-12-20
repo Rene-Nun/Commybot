@@ -171,7 +171,7 @@ export const AROMA_03: Layout = {
   contraste_minimo: 4.5,
   prueba: { paleta: ['#E8B33A', '#FFFFFF', '#2B1B12'], fuentes: { exhibicion: 'playfair-display', apoyo: 'inter' } },
   contrato_foto: {
-    zonas_libres: [{ x: 0, y: 19, w: 100, h: 28.6 }],
+    zonas_libres: [{ x: 0, y: 0, w: 100, h: 47.6 }],
     nota: 'El producto vive en la franja inferior central con su decoracion alrededor; la banda de arriba queda libre para el titular.',
   },
   choque_logo: { zona: 'legales', accion: 'subir_logo' },
@@ -702,6 +702,48 @@ export async function renderLayout(input: {
   // Contraste contra los pixeles del fondo, no contra el promedio: se toma el lado peor para el
   // texto (el percentil 85 si el texto es claro, el 15 si es oscuro), asi un fondo mitad claro y
   // mitad foto ya no pasa por promedio.
+  // Velo suave en los dos ejes (arriba-abajo y lados) dibujado en una capa aparte y estirado
+  // con suavizado: sin franjas ni cuadricula sobre la foto.
+  const pintarVelo = (
+    c: any,
+    v: { vx: number; vy: number; vw: number; vh: number },
+    rgb: [number, number, number],
+    aTop: number,
+    aMid: number,
+    aBot: number,
+    bordePx: number
+  ) => {
+    const vw = Math.max(2, Math.round(v.vw));
+    const vh = Math.max(2, Math.round(v.vh));
+    const esc = Math.max(0.15, Math.min(1, 220 / Math.max(vw, vh)));
+    const sw = Math.max(2, Math.round(vw * esc));
+    const sh = Math.max(2, Math.round(vh * esc));
+    const capa = createCanvas(sw, sh);
+    const cc = capa.getContext('2d') as any;
+    if (!cc) return;
+    const rgba = (a: number) => 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + Math.max(0, Math.min(1, a)).toFixed(4) + ')';
+    const gv = cc.createLinearGradient(0, 0, 0, sh);
+    gv.addColorStop(0, rgba(aTop));
+    gv.addColorStop(0.5, rgba(aMid));
+    gv.addColorStop(1, rgba(aBot));
+    cc.fillStyle = gv;
+    cc.fillRect(0, 0, sw, sh);
+    const bf = Math.max(0, Math.min(0.49, bordePx / Math.max(1, vw)));
+    const gh = cc.createLinearGradient(0, 0, sw, 0);
+    gh.addColorStop(0, 'rgba(255,255,255,0)');
+    gh.addColorStop(bf, 'rgba(255,255,255,1)');
+    gh.addColorStop(1 - bf, 'rgba(255,255,255,1)');
+    gh.addColorStop(1, 'rgba(255,255,255,0)');
+    cc.globalCompositeOperation = 'destination-in';
+    cc.fillStyle = gh;
+    cc.fillRect(0, 0, sw, sh);
+    cc.globalCompositeOperation = 'source-over';
+    c.save();
+    c.imageSmoothingEnabled = true;
+    c.drawImage(capa as any, 0, 0, sw, sh, v.vx, v.vy, v.vw, v.vh);
+    c.restore();
+  };
+
   const contrasteSobre = (lumTexto: number, lums: number[]): number => {
     if (!lums.length) return 0;
     const s = lums.slice().sort((p, q) => p - q);
@@ -1008,22 +1050,7 @@ export async function renderLayout(input: {
     if (plan.velo) {
       const v = plan.velo;
       const borde = Math.max(1, Math.min(px * 1.1, v.vw * 0.22));
-      const paso = Math.max(2, Math.round(v.vw / 60));
-      for (const c of [ctx, mctx]) {
-        c.save();
-        for (let dx = 0; dx < v.vw; dx += paso) {
-          const centro = Math.min(dx + paso / 2, v.vw - (dx + paso / 2));
-          const factor = Math.max(0, Math.min(1, centro / borde));
-          if (factor <= 0.01) continue;
-          const grad = c.createLinearGradient(0, v.vy, 0, v.vy + v.vh);
-          grad.addColorStop(0, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aTop * factor + ')');
-          grad.addColorStop(0.5, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aMid * factor + ')');
-          grad.addColorStop(1, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aBot * factor + ')');
-          c.fillStyle = grad;
-          c.fillRect(v.vx + dx, v.vy, Math.min(paso + 1, v.vw - dx), v.vh);
-        }
-        c.restore();
-      }
+      for (const c of [ctx, mctx]) pintarVelo(c, v, v.rgb, v.aTop, v.aMid, v.aBot, borde);
       usoVelo = true;
     }
     const contraste = contrasteDe(elegido, null);
@@ -1091,20 +1118,7 @@ export async function renderLayout(input: {
 
   const pintarVeloSuave = (c: any, v: { vx: number; vy: number; vw: number; vh: number }, rgb: [number, number, number], alfa: number) => {
     const borde = Math.max(12, Math.min(v.vw, v.vh) * 0.3);
-    const paso = Math.max(2, Math.round(v.vw / 60));
-    c.save();
-    for (let dx = 0; dx < v.vw; dx += paso) {
-      const centro = Math.min(dx + paso / 2, v.vw - (dx + paso / 2));
-      const factor = Math.max(0, Math.min(1, centro / borde));
-      if (factor <= 0.01) continue;
-      const grad = c.createLinearGradient(0, v.vy, 0, v.vy + v.vh);
-      grad.addColorStop(0, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
-      grad.addColorStop(0.5, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (alfa * factor).toFixed(3) + ')');
-      grad.addColorStop(1, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
-      c.fillStyle = grad;
-      c.fillRect(v.vx + dx, v.vy, Math.min(paso + 1, v.vw - dx), v.vh);
-    }
-    c.restore();
+    pintarVelo(c, v, rgb, 0, alfa, 0, borde);
   };
 
   const logoZ: { x: number; y: number; w: number; h: number; presente: boolean; contraste?: number; version?: string; velo?: boolean } = {

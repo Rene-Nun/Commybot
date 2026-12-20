@@ -67,7 +67,7 @@ function normalizar(crudos: unknown): Omit<Concepto, 'novedad'>[] {
       composicion: limpiar(o.composicion, 220),
       acomodo: limpiar(o.acomodo, 200),
       jerarquia: limpiar(o.jerarquia, 160),
-      fondo: limpiar(o.fondo, 320),
+      fondo: limpiar(o.fondo, 480),
     };
     if (c.escena) salida.push(c);
   }
