@@ -400,13 +400,165 @@ export type Reporte = {
   textos: Medida[];
   marco: { x: number; y: number; w: number; h: number } | null;
   logo: { x: number; y: number; w: number; h: number; presente: boolean };
+  encuadre: { caja_foto: [number, number, number, number]; zona_producto: ZonaCaja } | null;
+  decoracion: { tipo: string; intensidad: string; elementos: number } | null;
   fallos: string[];
   ok: boolean;
 };
 
+function colorConAlfa(hex: string, alfa: number): string {
+  const h = normalHex(hex) || '#FFFFFF';
+  const n = parseInt(h.slice(1), 16);
+  const a = Math.max(0, Math.min(1, alfa));
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+
+// Coloca la foto en el lienzo de modo que la caja del producto (en % de la foto) quepa
+// completa dentro de la zona que declara el layout, centrada y sin recortarla. El resto
+// del lienzo se llena con una extension desenfocada de la misma foto, a la misma escala,
+// y el borde de la parte nitida se funde con una ventana suave alrededor del producto.
+function encajarFotoEnZona(ctx: any, img: any, zona: ZonaCaja, caja: [number, number, number, number], W: number, H: number): void {
+  const zx = (zona.x / 100) * W;
+  const zy = (zona.y / 100) * H;
+  const zw = (zona.w / 100) * W;
+  const zh = (zona.h / 100) * H;
+  const bx = (caja[0] / 100) * img.width;
+  const by = (caja[1] / 100) * img.height;
+  const bw = Math.max(1, (caja[2] / 100) * img.width);
+  const bh = Math.max(1, (caja[3] / 100) * img.height);
+  const k = Math.min(zw / bw, zh / bh);
+  const dw = img.width * k;
+  const dh = img.height * k;
+  const dx = zx + zw / 2 - (bx + bw / 2) * k;
+  const dy = zy + zh / 2 - (by + bh / 2) * k;
+
+  const mw = 36;
+  const mh = Math.max(1, Math.round((mw * H) / W));
+  const fondo = createCanvas(mw, mh);
+  const fctx = fondo.getContext('2d') as any;
+  const sxm = (dx / W) * mw;
+  const sym = (dy / H) * mh;
+  const swm = (dw / W) * mw;
+  const shm = (dh / H) * mh;
+  fctx.drawImage(img, sxm, sym, swm, shm);
+  try {
+    const datos = fctx.getImageData(0, 0, mw, mh);
+    const d = datos.data as Uint8ClampedArray;
+    const copia = new Uint8ClampedArray(d);
+    const x0i = Math.max(0, Math.floor(sxm));
+    const y0i = Math.max(0, Math.floor(sym));
+    const x1i = Math.min(mw - 1, Math.ceil(sxm + swm) - 1);
+    const y1i = Math.min(mh - 1, Math.ceil(sym + shm) - 1);
+    if (x1i >= x0i && y1i >= y0i) {
+      for (let y = 0; y < mh; y++) {
+        const cy = Math.max(y0i, Math.min(y1i, y));
+        for (let x = 0; x < mw; x++) {
+          const i = (y * mw + x) * 4;
+          if (copia[i + 3] > 0) continue;
+          const cx = Math.max(x0i, Math.min(x1i, x));
+          const j = (cy * mw + cx) * 4;
+          d[i] = copia[j]; d[i + 1] = copia[j + 1]; d[i + 2] = copia[j + 2]; d[i + 3] = 255;
+        }
+      }
+      fctx.putImageData(datos, 0, 0);
+    }
+  } catch {
+    // sin lectura del fondo: se usa la foto ya dibujada
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(fondo, 0, 0, mw, mh, 0, 0, W, H);
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.fillRect(0, 0, W, H);
+
+  const capa = createCanvas(W, H);
+  const lctx = capa.getContext('2d') as any;
+  lctx.drawImage(img, dx, dy, dw, dh);
+  const mask = createCanvas(mw, mh);
+  const kctx = mask.getContext('2d') as any;
+  const mx0 = (Math.max(0, zona.x - 10) / 100) * mw;
+  const my0 = (Math.max(0, zona.y - 12) / 100) * mh;
+  const mx1 = (Math.min(100, zona.x + zona.w + 10) / 100) * mw;
+  const my1 = (Math.min(100, zona.y + zona.h + 12) / 100) * mh;
+  const r = Math.min(mw, mh) * 0.12;
+  kctx.fillStyle = '#fff';
+  kctx.beginPath();
+  kctx.moveTo(mx0 + r, my0);
+  kctx.lineTo(mx1 - r, my0);
+  kctx.quadraticCurveTo(mx1, my0, mx1, my0 + r);
+  kctx.lineTo(mx1, my1 - r);
+  kctx.quadraticCurveTo(mx1, my1, mx1 - r, my1);
+  kctx.lineTo(mx0 + r, my1);
+  kctx.quadraticCurveTo(mx0, my1, mx0, my1 - r);
+  kctx.lineTo(mx0, my0 + r);
+  kctx.quadraticCurveTo(mx0, my0, mx0 + r, my0);
+  kctx.closePath();
+  kctx.fill();
+  lctx.globalCompositeOperation = 'destination-in';
+  lctx.imageSmoothingEnabled = true;
+  lctx.drawImage(mask, 0, 0, mw, mh, 0, 0, W, H);
+  ctx.drawImage(capa, 0, 0);
+}
+
+// Decoracion declarada por el layout: destellos sutiles alrededor de la zona del producto,
+// fuera de la caja del producto y de las zonas de textos y logo. La dibuja el motor.
+function dibujarDestellos(ctx: any, L: Layout, W: number, H: number, color: string | null): number {
+  const intensa = !!L.decoracion && (L.decoracion.intensidad === 'media' || L.decoracion.intensidad === 'fuerte');
+  const base = color || '#FFFFFF';
+  let seed = 2166136261;
+  for (const ch of L.id) {
+    seed ^= ch.charCodeAt(0);
+    seed = Math.imul(seed, 16777619) >>> 0;
+  }
+  const rnd = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const zp = L.zonas.producto;
+  const y0 = Math.max(46, zp.y - 16);
+  const y1 = Math.min(97, zp.y + zp.h + 10);
+  const excl: ZonaCaja[] = [
+    { x: zp.x - 3, y: zp.y - 3, w: zp.w + 6, h: zp.h + 6 },
+    { x: L.zonas.logo.x - 2, y: L.zonas.logo.y - 2, w: L.zonas.logo.w + 4, h: L.zonas.logo.h + 4 },
+  ];
+  for (const zt of Object.values(L.zonas.textos)) {
+    if (typeof zt.x === 'number' && typeof zt.y === 'number') {
+      excl.push({ x: zt.x - 1, y: zt.y - 1, w: zt.w + 2, h: (zt.h || 8) + 2 });
+    }
+  }
+  const dentro = (x: number, y: number): boolean => excl.some((e) => x >= e.x && x <= e.x + e.w && y >= e.y && y <= e.y + e.h);
+  const total = intensa ? 26 : 18;
+  let n = 0;
+  for (let i = 0; i < 320 && n < total; i++) {
+    const x = 3 + rnd() * 94;
+    const y = y0 + rnd() * (y1 - y0);
+    if (dentro(x, y)) continue;
+    const rPct = (intensa ? 1.0 : 0.7) + rnd() * (intensa ? 1.5 : 1.1);
+    const P = (rPct / 100) * W;
+    const cx = (x / 100) * W;
+    const cy = (y / 100) * H;
+    const alfa = (intensa ? 0.38 : 0.32) + rnd() * 0.24;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = colorConAlfa(base, alfa);
+    ctx.beginPath();
+    const q = P * 0.2;
+    ctx.moveTo(0, -P);
+    ctx.quadraticCurveTo(q, -q, P, 0);
+    ctx.quadraticCurveTo(q, q, 0, P);
+    ctx.quadraticCurveTo(-q, q, -P, 0);
+    ctx.quadraticCurveTo(-q, -q, 0, -P);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    n++;
+  }
+  return n;
+}
+
 export async function renderLayout(input: {
   layout: Layout;
   foto: string;
+  foto_caja?: [number, number, number, number] | null;
   logo?: string;
   textos: Record<string, string>;
   variante?: string;
@@ -432,7 +584,13 @@ export async function renderLayout(input: {
   const ctx = canvas.getContext('2d') as any;
 
   const img = await loadImage(aBuffer(input.foto));
-  cubrir(ctx, img, W, H);
+  const cajaFotoNum = Array.isArray(input.foto_caja) && input.foto_caja.length === 4 ? input.foto_caja.map(Number) : null;
+  const cajaFotoOk =
+    cajaFotoNum && cajaFotoNum.length === 4 && cajaFotoNum.every((v) => Number.isFinite(v))
+      ? (cajaFotoNum as [number, number, number, number])
+      : null;
+  if (cajaFotoOk) encajarFotoEnZona(ctx, img, L.zonas.producto, cajaFotoOk, W, H);
+  else cubrir(ctx, img, W, H);
 
   const muestra = createCanvas(W, H);
   const mctx = muestra.getContext('2d') as any;
@@ -487,6 +645,14 @@ export async function renderLayout(input: {
     w: (zP.w / 100) * W,
     h: (zP.h / 100) * H,
   };
+
+  const decoracion = L.decoracion
+    ? {
+        tipo: L.decoracion.tipo,
+        intensidad: L.decoracion.intensidad || 'sutil',
+        elementos: L.decoracion.tipo === 'destellos' ? dibujarDestellos(ctx, L, W, H, roles.acento) : 0,
+      }
+    : null;
 
   const umbralContraste = L.contraste_minimo ?? 4.5;
   const medidas: Medida[] = [];
@@ -892,6 +1058,8 @@ export async function renderLayout(input: {
       textos: medidas,
       marco: marco ? { x: Math.round(marco.x), y: Math.round(marco.y), w: Math.round(marco.w), h: Math.round(marco.h) } : null,
       logo,
+      encuadre: cajaFotoOk ? { caja_foto: cajaFotoOk, zona_producto: zP } : null,
+      decoracion,
       fallos,
       ok: fallos.length === 0,
     },
