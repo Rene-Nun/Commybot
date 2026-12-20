@@ -44,6 +44,7 @@ function limpiar(j: any) {
   delete c.foto_referencia;
   delete c.foto_contorno;
   delete c.image;
+  delete c.escena_vacia;
   if (typeof c.escena === 'string' && c.escena.startsWith('data:')) delete c.escena;
   return c;
 }
@@ -63,6 +64,7 @@ export default function Page() {
   const [res, setRes] = useState<any>(null);
   const [fases, setFases] = useState<any[]>([]);
   const [err, setErr] = useState('');
+  const [copiado, setCopiado] = useState(false);
 
   useEffect(() => {
     fetch('/api/layout')
@@ -105,7 +107,7 @@ export default function Page() {
       setFases(acum.slice());
       const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, foto_referencia: A.foto_referencia, foto_contorno: A.foto_contorno, caja_mejorada: A.caja_mejorada, contorno_ok: A.contorno?.ok === true, escena: A.escena, escena_fondo: A.escena_fondo, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
 
-      setEtapa(A.compatible ? 'Generando la escena y acomodando tu producto…' : 'Recreando el producto y verificando su fidelidad…');
+      setEtapa('Generando la escena del anuncio y colocando tu producto…');
       const B = await post({ fase: 'generar', compatible: A.compatible, ...comun });
       acum.push(limpiar(B));
       setFases(acum.slice());
@@ -114,7 +116,7 @@ export default function Page() {
         setRes(B);
       } else if (B.fase === 'reintento') {
         setEtapa(B.intentos === 0 ? 'La escena no conservó el producto; lo recreo y verifico su fidelidad…' : 'La recreación no pasó la verificación; un último intento…');
-        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, intentos_previos: B.intentos ?? 1, ...comun });
+        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, intentos_previos: B.intentos ?? 1, ...comun });
         acum.push(limpiar(C));
         setFases(acum.slice());
         if (C.fase === 'final') {
@@ -145,6 +147,25 @@ export default function Page() {
 
   const totalMs = fases.reduce((s, f) => s + Number((f && f.tiempos && f.tiempos.total_ms) || 0), 0);
   const totalUsd = fases.reduce((s, f) => s + Number((f && f.costo && f.costo.usd) || 0), 0);
+  const jsonTexto = JSON.stringify({ fases, final: res ? limpiar(res) : null }, null, 2);
+  async function copiarJson() {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(jsonTexto);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = jsonTexto;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiado(true);
+      window.setTimeout(() => setCopiado(false), 1800);
+    } catch {
+      setCopiado(false);
+    }
+  }
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto', padding: 16, fontFamily: 'system-ui, sans-serif' }}>
@@ -217,9 +238,17 @@ export default function Page() {
       ) : null}
 
       {fases.length ? (
-        <pre style={{ background: '#f5f5f5', padding: 12, borderRadius: 8, overflow: 'auto', fontSize: 12, marginTop: 12 }}>
-          {JSON.stringify({ fases, final: res ? limpiar(res) : null }, null, 2)}
-        </pre>
+        <div style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#ececec', padding: '6px 10px', borderRadius: '8px 8px 0 0' }}>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>JSON</span>
+            <button onClick={copiarJson} style={{ padding: '5px 12px', borderRadius: 8, border: '1px solid #bbb', background: copiado ? '#111' : '#fff', color: copiado ? '#fff' : '#111', fontSize: 13, fontWeight: 600 }}>
+              {copiado ? 'Copiado' : 'Copiar JSON'}
+            </button>
+          </div>
+          <pre style={{ background: '#f5f5f5', padding: 12, borderRadius: '0 0 8px 8px', overflow: 'auto', fontSize: 12, margin: 0 }}>
+            {jsonTexto}
+          </pre>
+        </div>
       ) : null}
     </div>
   );

@@ -71,6 +71,7 @@ function limpiar(j: any) {
   delete c.foto_referencia;
   delete c.foto_contorno;
   delete c.image;
+  delete c.escena_vacia;
   if (typeof c.escena === 'string' && c.escena.startsWith('data:')) delete c.escena;
   return c;
 }
@@ -168,7 +169,7 @@ export default function EvalPage() {
       let final: any = B;
       if (B.fase === 'reintento') {
         setEtapa('Recreando el producto y verificando su fidelidad…');
-        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, intentos_previos: B.intentos ?? 1, ...comun });
+        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, intentos_previos: B.intentos ?? 1, ...comun });
         acum.push(limpiar(C));
         setFases(acum.slice());
         final = C;

@@ -292,3 +292,21 @@ export async function recortarContorno(dataUrl: string): Promise<ResultadoContor
     return { foto: dataUrl, ok: false, cobertura: 0, motivo: e instanceof Error ? e.message.slice(0, 120) : 'error' };
   }
 }
+
+// Reduce y recomprime una imagen a JPEG para transportarla entre fases sin pasar el limite del cuerpo.
+export async function comprimirJpeg(dataUrl: string, maxLado: number, calidad: number): Promise<string> {
+  try {
+    const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
+    const img = await loadImage(Buffer.from(b64, 'base64'));
+    const k = Math.min(1, maxLado / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * k));
+    const h = Math.max(1, Math.round(img.height * k));
+    const c = createCanvas(w, h);
+    const ctx = c.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, w, h);
+    return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', calidad).toString('base64');
+  } catch {
+    return dataUrl;
+  }
+}

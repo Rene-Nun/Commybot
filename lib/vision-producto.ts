@@ -196,7 +196,7 @@ export async function validarEscena(o: {
     'Zona del producto: del ' + zp.x + ' al ' + (zp.x + zp.w) + ' por ciento del ancho y del ' + zp.y + ' al ' + (zp.y + zp.h) + ' por ciento del alto. ' +
       (o.vacia
         ? 'Ahí debe verse una superficie despejada, sin objetos, sin comida y sin platos.'
-        : 'Ahí debe verse el producto' + (o.producto ? ': ' + o.producto : ' del anuncio') + '.')
+        : 'Ahí debe verse el producto' + (o.producto ? ': ' + o.producto : ' del anuncio') + ', completo y colocado en esa zona (no gigante por todo el cuadro).')
   );
   for (const z of o.zonasLibres) {
     lineas.push(
@@ -209,7 +209,7 @@ export async function validarEscena(o: {
   lineas.push('Devuelve SOLO JSON con esta forma:');
   lineas.push('{"lienzo":true|false,"zona_producto":true|false,"zonas_texto":true|false,"ajenos":true|false,"escala":true|false,"motivo":"..."}');
   lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
-  lineas.push('zona_producto: true si esa zona cumple lo que se pide arriba.');
+  lineas.push('zona_producto: true si esa zona cumple lo que se pide arriba; con producto, false si el producto se sale de la zona, se ve gigante ocupando casi todo el cuadro o no aparece ahí.');
   lineas.push('zonas_texto: true si las zonas de texto tienen fondo tranquilo y liso.');
   lineas.push('ajenos: true si hay comida, platos o productos que no son del anuncio ni del ambiente pedido (por ejemplo otro platillo en primer plano).');
   lineas.push('escala: true si la escena está tomada a la distancia de una foto de celular a un producto servido, de modo que un producto real ocuparía la zona del producto y los objetos del ambiente (servilleta, vaso, maceta, silla, vetas de la mesa) guardan esa proporción; false si la mesa o los objetos se ven gigantes o diminutos respecto de esa zona.');

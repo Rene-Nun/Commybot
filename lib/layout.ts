@@ -339,7 +339,7 @@ function razonLum(lumTexto: number, fondo: number): number {
 }
 
 // Contraste contra los pixeles del fondo (no contra el promedio): el percentil 85 si el texto es
-// claro y el 15 si es oscuro. La usan renderLayout y medirLegibilidadEscena.
+// claro y el 15 si es oscuro. La usa renderLayout; la puerta de escena lee su reporte.
 function contrasteSobreLum(lumTexto: number, lums: number[]): number {
   if (!lums.length) return 0;
   const s = lums.slice().sort((p, q) => p - q);
@@ -359,89 +359,6 @@ export function esTextoGrande(px: number, peso: number): boolean {
 export function umbralTexto(px: number, peso: number, minimo: number): number {
   return esTextoGrande(px, peso) ? Math.min(minimo, 3) : minimo;
 }
-
-function r2n(v: number): number {
-  return Math.round(v * 100) / 100;
-}
-
-export type MedidaLegibilidadZona = {
-  id: string;
-  tipo: 'texto' | 'logo';
-  caja: { x: number; y: number; w: number; h: number };
-  contraste_blanco: number;
-  contraste_negro: number;
-  mejor: number;
-  color: 'claro' | 'oscuro';
-  umbral: number;
-  ok: boolean;
-};
-
-export type MedicionEscena = { ok: boolean; zonas: MedidaLegibilidadZona[]; fallos: string[] };
-
-// Mide sobre la imagen que se va a usar de fondo si cada zona de texto y la del logo admiten un
-// color legible (blanco o negro) SIN velo. Usa la caja declarada de cada zona y la misma cuenta
-// de percentiles que renderLayout, en el mismo lienzo (la imagen se cubre igual que al componer).
-export async function medirLegibilidadEscena(fondo: string, layout: Layout, opciones?: { logo?: boolean }): Promise<MedicionEscena> {
-  const zonas: MedidaLegibilidadZona[] = [];
-  const fallos: string[] = [];
-  try {
-    const L = layout;
-    const W = L.lienzo.ancho;
-    const H = L.lienzo.alto;
-    const base = L.contraste_minimo ?? 4.5;
-    const img = await loadImage(aBuffer(fondo));
-    const c = createCanvas(W, H);
-    const ctx = c.getContext('2d') as any;
-    cubrir(ctx, img, W, H);
-    const datos = ctx.getImageData(0, 0, W, H).data as Uint8ClampedArray;
-    const muestrear = (bx: number, by: number, bw: number, bh: number): number[] => {
-      const x0 = Math.max(0, Math.floor(bx));
-      const y0 = Math.max(0, Math.floor(by));
-      const x1 = Math.min(W, Math.ceil(bx + bw));
-      const y1 = Math.min(H, Math.ceil(by + bh));
-      const out: number[] = [];
-      if (x1 <= x0 || y1 <= y0) return out;
-      for (let y = y0; y < y1; y += 6) {
-        for (let x = x0; x < x1; x += 6) {
-          const i = (y * W + x) * 4;
-          out.push(0.2126 * canalLum(datos[i]) + 0.7152 * canalLum(datos[i + 1]) + 0.0722 * canalLum(datos[i + 2]));
-        }
-      }
-      return out;
-    };
-    const medir = (id: string, tipo: 'texto' | 'logo', caja: { x: number; y: number; w: number; h: number }, umbral: number) => {
-      const lums = muestrear(caja.x, caja.y, caja.w, caja.h);
-      if (!lums.length) return;
-      const b = contrasteSobreLum(luminancia('#FFFFFF'), lums);
-      const n = contrasteSobreLum(luminancia('#111111'), lums);
-      const mejor = Math.max(b, n);
-      const ok = mejor >= umbral;
-      zonas.push({ id, tipo, caja, contraste_blanco: r2n(b), contraste_negro: r2n(n), mejor: r2n(mejor), color: b >= n ? 'claro' : 'oscuro', umbral, ok });
-      if (!ok) fallos.push(id + ': contraste ' + r2n(mejor) + ' (blanco ' + r2n(b) + ', negro ' + r2n(n) + '), minimo ' + umbral);
-    };
-    for (const id of Object.keys(L.zonas.textos)) {
-      const z = L.zonas.textos[id];
-      if (z.opcional) continue;
-      if (typeof z.x !== 'number' || typeof z.y !== 'number') continue;
-      const x = (z.x / 100) * W;
-      const y = (z.y / 100) * H;
-      const w = (z.w / 100) * W;
-      const px = (z.tamano / 100) * W;
-      const pxMin = ((z.min ?? z.tamano * 0.6) / 100) * W;
-      const h = typeof z.h === 'number' ? (z.h / 100) * H : Math.min(H - y, px * 1.05 * Math.max(1, z.max_lineas ?? 2));
-      const peso = z.peso || (z.rol === 'dominante' ? 900 : z.rol === 'secundaria' ? 600 : 500);
-      medir(id, 'texto', { x, y, w, h }, umbralTexto(pxMin, peso, base));
-    }
-    if (!opciones || opciones.logo !== false) {
-      const zL = L.zonas.logo;
-      medir('logo', 'logo', { x: (zL.x / 100) * W, y: (zL.y / 100) * H, w: (zL.w / 100) * W, h: (zL.h / 100) * H }, UMBRAL_LOGO);
-    }
-    return { ok: fallos.length === 0, zonas, fallos };
-  } catch {
-    return { ok: false, zonas, fallos: ['no se pudo medir la escena'] };
-  }
-}
-
 
 function rectRedondo(ctx: any, x: number, y: number, w: number, h: number, r: number): void {
   const rad = Math.max(0, Math.min(r, w / 2, h / 2));
