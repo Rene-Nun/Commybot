@@ -115,7 +115,7 @@ export default function Page() {
       if (B.fase === 'final') {
         setRes(B);
       } else if (B.fase === 'reintento') {
-        setEtapa(B.intentos === 0 ? 'La escena no conservó el producto; lo recreo y verifico su fidelidad…' : 'La recreación no pasó la verificación; un último intento…');
+        setEtapa('La recreación no pasó la verificación; hago un último intento…');
         const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, aviso_escena: B.aviso_escena || undefined, intentos_previos: B.intentos ?? 1, ...comun });
         acum.push(limpiar(C));
         setFases(acum.slice());
