@@ -102,9 +102,9 @@ function cajaCortada(caja: [number, number, number, number] | null): boolean {
 // Motivo de la clasificacion de la foto (foto compatible o no). Lo usa /eval para registrar la causa.
 function motivoClasificacion(a: Partial<AnalisisFoto>): string {
   if (!a || a.ok !== true) return 'analisis_fallido';
-  if (a.completo !== true) return 'incompleto';
-  if (a.calidad === 'mala') return 'calidad_mala';
   const caja = Array.isArray(a.caja) && a.caja.length === 4 ? (a.caja as [number, number, number, number]) : null;
+  if (a.completo !== true) return caja && cajaCortada(caja) ? 'cortada_por_el_marco' : 'incompleto';
+  if (a.calidad === 'mala') return 'calidad_mala';
   if (!caja) return 'sin_caja';
   if (cajaCortada(caja)) return 'cortada_por_el_marco';
   return 'ok';
@@ -116,10 +116,11 @@ function construirBase(layoutId: string, escena: string, paleta: string[], fondo
   const anguloReq = L.angulo_camara || 'picado_suave';
   // La decoracion declarada por el layout la dibuja el motor (renderLayout), no el modelo de imagen.
   const escenaOk = escena || 'El producto en su ambiente natural de venta; luz natural y creíble';
+  const fondoOk = fondo || 'El local del negocio a la hora de venta, luz natural de día, la mesa o el mostrador despejados';
   return {
     L,
     escena: escenaOk,
-    fondo: fondo || escenaOk,
+    fondo: fondoOk,
     paleta,
     anguloTexto: ANGULO_TEXTO[anguloReq] || ANGULO_TEXTO.picado_suave,
   };
@@ -141,6 +142,22 @@ function promptConContrato(o: { L: Layout; escena: string; paleta: string[]; ang
   return frases.join(' ');
 }
 
+// El contrato de fondo del layout, en los mismos porcentajes del cuadro cuadrado que usa
+// promptEscenaDe. El director lo recibe para escribir "fondo" con la superficie y la banda
+// tranquila donde el layout las necesita.
+function contratoFondo(L: Layout): string {
+  const p = aCuadroGenerado(L, L.zonas.producto);
+  const libres = (L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(L, z));
+  const f: string[] = [];
+  f.push('El fondo se ve detrás de un layout con estas zonas (porcentajes del ancho y alto de una foto cuadrada).');
+  f.push('Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie continua y despejada donde se posa el producto.');
+  for (const z of libres) {
+    f.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto queda la banda tranquila y despejada que va debajo del titular.');
+  }
+  f.push('Los objetos del ambiente se acomodan alrededor de esas zonas, en los bordes y las esquinas.');
+  return f.join(' ');
+}
+
 // Escena de fondo para la foto compatible: el ambiente que decide el director de arte, con el
 // lugar del producto despejado y las zonas de texto limpias. El producto no se pide: lo pone
 // el motor con la foto real.
@@ -149,11 +166,12 @@ function promptEscenaDe(b: Base, motivo?: string): string {
   const libres = (b.L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(b.L, z));
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
-  frases.push('Ambiente: ' + (b.fondo || b.escena) + '.');
+  frases.push('Ambiente: ' + b.fondo + '.');
   frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente, sin el producto; del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie despejada y limpia donde después se posa el producto, con espacio libre.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
+  frases.push('El ambiente de ese lugar se ve alrededor de esas zonas.');
   frases.push('La toma es con ' + b.anguloTexto + ', a la altura de esa superficie.');
   frases.push('La paleta dominante es la del lugar; ' + (b.paleta.length ? b.paleta.join(', ') : 'los colores del negocio') + ' solo como acento.');
   if (motivo) frases.push('Corrige respecto del intento anterior: ' + motivo + '.');
@@ -183,6 +201,7 @@ async function validarEscenaContrato(
   L: Layout,
   vacia: boolean,
   producto: string | undefined,
+  ambiente: string,
   tiempos: Record<string, number>,
   conteo: Conteo
 ): Promise<{ ok: boolean; val: ValidacionEscena | null; motivo: string }> {
@@ -194,6 +213,7 @@ async function validarEscenaContrato(
     zonasLibres: (L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(L, z)),
     vacia,
     producto,
+    ambiente,
   });
   tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - t);
   if (v.ok) contarUsoVL(conteo, v.uso);
@@ -215,11 +235,11 @@ async function generarEscenaValidada(base: Base, L: Layout, tiempos: Record<stri
   const te = Date.now();
   const validaciones: (ValidacionEscena | null)[] = [];
   let fondo = await generarImg(promptEscenaDe(base), null, conteo);
-  let sv = await validarEscenaContrato(fondo, L, true, undefined, tiempos, conteo);
+  let sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, tiempos, conteo);
   validaciones.push(sv.val);
   if (!sv.ok) {
     fondo = await generarImg(promptEscenaDe(base, sv.motivo), null, conteo);
-    sv = await validarEscenaContrato(fondo, L, true, undefined, tiempos, conteo);
+    sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, tiempos, conteo);
     validaciones.push(sv.val);
   }
   tiempos.escena_ms = Date.now() - te;
@@ -283,7 +303,7 @@ async function fasePreparar(req: Request, body: any) {
   conteo.direccion_llamada += 1;
 
   const tPrep = Date.now();
-  const [pz, analisisCrudo, csConceptos] = await Promise.all([
+  const [pz, analisisCrudo] = await Promise.all([
     fetch(origin + '/api/pieza', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -303,18 +323,7 @@ async function fasePreparar(req: Request, body: any) {
       })
       .catch(() => ({ ok: false, j: null })),
     analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: '' }),
-    conceptos({
-      key: DASHSCOPE_API_KEY,
-      images: [foto],
-      contexto,
-      giro: String(body.giro || ''),
-      tono: String(body.tono || ''),
-      palette: paleta,
-      brief: body.brief || null,
-      productos: [],
-    }).catch(() => []),
   ]);
-  tiempos.preparacion_ms = Date.now() - tPrep;
   let analisis: AnalisisFoto = analisisCrudo;
 
   if (!pz.ok || !pz.j || !pz.j.layout || !LAYOUTS[pz.j.layout]) {
@@ -322,6 +331,20 @@ async function fasePreparar(req: Request, body: any) {
   }
   const pieza = pz.j;
   const L: Layout = LAYOUTS[pieza.layout];
+  // El director recibe el contrato del layout ya elegido para que su "fondo" respete las zonas
+  // que después revisa la compuerta de escena.
+  const csConceptos = await conceptos({
+    key: DASHSCOPE_API_KEY,
+    images: [foto],
+    contexto,
+    giro: String(body.giro || ''),
+    tono: String(body.tono || ''),
+    palette: paleta,
+    brief: body.brief || null,
+    productos: [],
+    contrato: contratoFondo(L),
+  }).catch(() => []);
+  tiempos.preparacion_ms = Date.now() - tPrep;
   const anguloReq = L.angulo_camara || 'picado_suave';
   if (analisis.ok) contarUsoVL(conteo, analisis.uso);
   let motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
@@ -334,13 +357,11 @@ async function fasePreparar(req: Request, body: any) {
     tiempos.recaja_ms = Date.now() - tRb;
     if (rb.ok) contarUsoVL(conteo, rb.uso);
     recaja = { ok: rb.ok, completa: rb.completa, caja: rb.caja ? [Math.round(rb.caja[0]), Math.round(rb.caja[1]), Math.round(rb.caja[2]), Math.round(rb.caja[3])] : null };
-    if (rb.ok && rb.caja) {
-      analisis = { ...analisis, caja: rb.caja };
-      if (rb.completa === false) {
-        motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
-      } else {
-        motivoClas = 'ok';
-      }
+    if (rb.ok) {
+      if (rb.caja) analisis = { ...analisis, caja: rb.caja };
+      // Si la vision con la caja marcada dice que el producto queda fuera, el analisis queda incompleto.
+      if (rb.completa === false) analisis = { ...analisis, completo: false };
+      motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
     }
   }
   if (motivoClas === 'ok' && !anguloCompatible(anguloReq, analisis.angulo)) motivoClas = 'angulo';
@@ -350,9 +371,13 @@ async function fasePreparar(req: Request, body: any) {
   const mejorada = await recortarYMejorar(foto, analisis.caja);
   const cajaMejorada = cajaEnRecorte(analisis.caja);
   const contorno = await recortarContorno(mejorada);
+  // La recreacion y la verificacion de fidelidad miran la foto completa mejorada: una caja
+  // equivocada del analisis no debe dejar fuera parte del producto.
+  const referencia = await recortarYMejorar(foto, null);
   tiempos.recorte_ms = Date.now() - tRec;
 
-  const escenaFondo = csConceptos.length && csConceptos[0].fondo ? csConceptos[0].fondo : '';
+  const ambienteRespaldo = ['El local del negocio a la hora de venta, luz natural de día, la mesa o el mostrador despejados', body.giro ? 'giro ' + String(body.giro) : '', body.tono ? 'tono ' + String(body.tono) : ''].filter(Boolean).join('; ');
+  const escenaFondo = csConceptos.length && csConceptos[0].fondo ? csConceptos[0].fondo : ambienteRespaldo;
   let escena = csConceptos.length ? csConceptos[0].escena : '';
   const escenaOrigen = escena ? 'director' : 'respaldo';
   const escenaDiagnostico = escena ? '' : String(ultimoDiagnosticoDirector || '').slice(0, 200);
@@ -371,6 +396,7 @@ async function fasePreparar(req: Request, body: any) {
     compatible,
     motivo_clasificacion: motivoClas,
     foto_mejorada: mejorada,
+    foto_referencia: referencia,
     foto_contorno: contorno.foto,
     contorno: { ok: contorno.ok, cobertura: contorno.cobertura, motivo: contorno.motivo || '' },
     caja_mejorada: cajaMejorada,
@@ -390,6 +416,7 @@ type Contexto = {
   base: Base;
   analisis: Partial<AnalisisFoto> & { descripcion?: string; completo?: boolean };
   fotoMejorada: string;
+  fotoReferencia: string;
   fotoContorno: string;
   fotoCaja: [number, number, number, number] | null;
   tiempos: Record<string, number>;
@@ -409,7 +436,8 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
   const analisis = body.analisis && typeof body.analisis === 'object' ? body.analisis : {};
   const fotoCaja = parseCaja(body.caja_mejorada);
   const fotoContorno = typeof body.foto_contorno === 'string' && body.foto_contorno.startsWith('data:image/') ? body.foto_contorno : fotoMejorada;
-  return { pieza, L, base, analisis, fotoMejorada, fotoContorno, fotoCaja, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
+  const fotoReferencia = typeof body.foto_referencia === 'string' && body.foto_referencia.startsWith('data:image/') ? body.foto_referencia : fotoMejorada;
+  return { pieza, L, base, fotoReferencia, analisis, fotoMejorada, fotoContorno, fotoCaja, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
 }
 
 // Fase 2: si la foto es compatible, se genera la escena del layout (sin producto) y el motor
@@ -417,7 +445,7 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
 async function faseGenerar(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, analisis, fotoMejorada, fotoContorno, fotoCaja, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, analisis, fotoMejorada, fotoReferencia, fotoContorno, fotoCaja, tiempos, conteo, t0 } = ctx;
 
   if (body.compatible === true && fotoCaja) {
     const g = await generarEscenaValidada(base, L, tiempos, conteo, t0);
@@ -426,15 +454,15 @@ async function faseGenerar(body: any) {
   }
 
   const t = Date.now();
-  const candidata = await generarImg(promptRecrearDe(base, String(analisis.descripcion || '')), fotoMejorada, conteo);
+  const candidata = await generarImg(promptRecrearDe(base, String(analisis.descripcion || '')), fotoReferencia, conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
-  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoMejorada, generada: candidata });
+  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
   if (v.ok && v.fiel) {
-    const sv = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), tiempos, conteo);
+    const sv = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
     if (sv.ok) {
       return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null }, tiempos, conteo, t0);
     }
@@ -454,21 +482,21 @@ async function faseGenerar(body: any) {
 async function faseRecrear(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, analisis, fotoMejorada, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, analisis, fotoReferencia, tiempos, conteo, t0 } = ctx;
   const faltas = Array.isArray(body.faltas) ? body.faltas.map(String).filter(Boolean).slice(0, 6) : [];
   const previos = body.intentos_previos === undefined ? 1 : Math.max(0, Number(body.intentos_previos) || 0);
   const intentosHechos = previos + 1;
 
   const t = Date.now();
-  const candidata = await generarImg(promptRecrearDe(base, String(analisis.descripcion || ''), faltas), fotoMejorada, conteo);
+  const candidata = await generarImg(promptRecrearDe(base, String(analisis.descripcion || ''), faltas), fotoReferencia, conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
-  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoMejorada, generada: candidata });
+  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
   if (v.ok && v.fiel) {
-    const sv = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), tiempos, conteo);
+    const sv = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
     if (sv.ok) {
       return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null }, tiempos, conteo, t0);
     }
