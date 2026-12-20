@@ -414,10 +414,11 @@ function colorConAlfa(hex: string, alfa: number): string {
 }
 
 // Coloca la foto en el lienzo de modo que la caja del producto (en % de la foto) quepa
-// completa dentro de la zona que declara el layout, centrada y sin recortarla. El resto
-// del lienzo se llena con una extension desenfocada de la misma foto, a la misma escala,
-// y el borde de la parte nitida se funde con una ventana suave alrededor del producto.
-function encajarFotoEnZona(ctx: any, img: any, zona: ZonaCaja, caja: [number, number, number, number], W: number, H: number): void {
+// completa dentro de la zona que declara el layout, centrada y sin recortarla.
+// Si se recibe una escena de fondo (generada por el modelo de imagen), el resto del lienzo
+// es esa escena y la foto se funde en ella por su borde. Sin escena, el resto se llena con
+// una extension desenfocada de la misma foto.
+function encajarFotoEnZona(ctx: any, img: any, zona: ZonaCaja, caja: [number, number, number, number], W: number, H: number, escenaFondo?: any): void {
   const zx = (zona.x / 100) * W;
   const zy = (zona.y / 100) * H;
   const zw = (zona.w / 100) * W;
@@ -434,67 +435,86 @@ function encajarFotoEnZona(ctx: any, img: any, zona: ZonaCaja, caja: [number, nu
 
   const mw = 36;
   const mh = Math.max(1, Math.round((mw * H) / W));
-  // Fondo: la misma foto cubriendo todo el lienzo, reducida en pasos hasta ~W/20 para que al estirarla quede desenfocada.
-  const objetivo = Math.max(48, Math.round(W / 20));
-  let fw = Math.max(1, Math.round(W / 2));
-  let fh = Math.max(1, Math.round((fw * H) / W));
-  let fondo = createCanvas(fw, fh);
-  let fctx = fondo.getContext('2d') as any;
-  const escF = Math.max(fw / img.width, fh / img.height);
-  const dwF = img.width * escF;
-  const dhF = img.height * escF;
-  fctx.imageSmoothingEnabled = true;
-  fctx.drawImage(img, (fw - dwF) / 2, (fh - dhF) / 2, dwF, dhF);
-  while (fw > objetivo) {
-    const nw = Math.max(objetivo, Math.round(fw / 2));
-    const nh = Math.max(1, Math.round((nw * H) / W));
-    const sig = createCanvas(nw, nh);
-    const sctx = sig.getContext('2d') as any;
-    sctx.imageSmoothingEnabled = true;
-    sctx.drawImage(fondo, 0, 0, fw, fh, 0, 0, nw, nh);
-    fondo = sig;
-    fw = nw;
-    fh = nh;
+  if (escenaFondo) {
+    // Fondo: la escena generada por el modelo de imagen, cubriendo todo el lienzo.
+    cubrir(ctx, escenaFondo, W, H);
+  } else {
+    // Fondo: la misma foto cubriendo todo el lienzo, reducida en pasos hasta ~W/20 para que al estirarla quede desenfocada.
+    const objetivo = Math.max(48, Math.round(W / 20));
+    let fw = Math.max(1, Math.round(W / 2));
+    let fh = Math.max(1, Math.round((fw * H) / W));
+    let fondo = createCanvas(fw, fh);
+    let fctx = fondo.getContext('2d') as any;
+    const escF = Math.max(fw / img.width, fh / img.height);
+    const dwF = img.width * escF;
+    const dhF = img.height * escF;
+    fctx.imageSmoothingEnabled = true;
+    fctx.drawImage(img, (fw - dwF) / 2, (fh - dhF) / 2, dwF, dhF);
+    while (fw > objetivo) {
+      const nw = Math.max(objetivo, Math.round(fw / 2));
+      const nh = Math.max(1, Math.round((nw * H) / W));
+      const sig = createCanvas(nw, nh);
+      const sctx = sig.getContext('2d') as any;
+      sctx.imageSmoothingEnabled = true;
+      sctx.drawImage(fondo, 0, 0, fw, fh, 0, 0, nw, nh);
+      fondo = sig;
+      fw = nw;
+      fh = nh;
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fondo, 0, 0, fw, fh, 0, 0, W, H);
+    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.fillRect(0, 0, W, H);
+
   }
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(fondo, 0, 0, fw, fh, 0, 0, W, H);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.fillRect(0, 0, W, H);
 
   const capa = createCanvas(W, H);
   const lctx = capa.getContext('2d') as any;
   lctx.drawImage(img, dx, dy, dw, dh);
-  const mask = createCanvas(mw, mh);
-  const kctx = mask.getContext('2d') as any;
-  const mx0 = (Math.max(0, zona.x - 10) / 100) * mw;
-  const my0 = (Math.max(0, zona.y - 12) / 100) * mh;
-  const mx1 = (Math.min(100, zona.x + zona.w + 10) / 100) * mw;
-  const my1 = (Math.min(100, zona.y + zona.h + 12) / 100) * mh;
-  const r = Math.min(mw, mh) * 0.12;
-  kctx.fillStyle = '#fff';
-  kctx.beginPath();
-  kctx.moveTo(mx0 + r, my0);
-  kctx.lineTo(mx1 - r, my0);
-  kctx.quadraticCurveTo(mx1, my0, mx1, my0 + r);
-  kctx.lineTo(mx1, my1 - r);
-  kctx.quadraticCurveTo(mx1, my1, mx1 - r, my1);
-  kctx.lineTo(mx0 + r, my1);
-  kctx.quadraticCurveTo(mx0, my1, mx0, my1 - r);
-  kctx.lineTo(mx0, my0 + r);
-  kctx.quadraticCurveTo(mx0, my0, mx0 + r, my0);
-  kctx.closePath();
-  kctx.fill();
-  lctx.globalCompositeOperation = 'destination-in';
-  lctx.imageSmoothingEnabled = true;
-  lctx.drawImage(mask, 0, 0, mw, mh, 0, 0, W, H);
-  // funde tambien el borde de la foto contra el fondo (que es la misma foto extendida)
-  const fmw = 90;
-  const fmh = Math.max(1, Math.round((fmw * H) / W));
-  const mfoto = createCanvas(fmw, fmh);
-  const mfctx = mfoto.getContext('2d') as any;
-  mfctx.fillStyle = '#fff';
-  mfctx.fillRect((dx / W) * fmw, (dy / H) * fmh, Math.max(1, (dw / W) * fmw), Math.max(1, (dh / H) * fmh));
-  lctx.drawImage(mfoto, 0, 0, fmw, fmh, 0, 0, W, H);
+  if (escenaFondo) {
+    // Sobre escena generada: el borde del recorte se funde en la escena con una mascara de baja resolucion (borde suave).
+    const smw = 20;
+    const smh = Math.max(1, Math.round((smw * H) / W));
+    const smask = createCanvas(smw, smh);
+    const sctx2 = smask.getContext('2d') as any;
+    sctx2.fillStyle = '#fff';
+    sctx2.fillRect((dx / W) * smw, (dy / H) * smh, Math.max(1, (dw / W) * smw), Math.max(1, (dh / H) * smh));
+    lctx.globalCompositeOperation = 'destination-in';
+    lctx.imageSmoothingEnabled = true;
+    lctx.drawImage(smask, 0, 0, smw, smh, 0, 0, W, H);
+  } else {
+    const mask = createCanvas(mw, mh);
+    const kctx = mask.getContext('2d') as any;
+    const mx0 = (Math.max(0, zona.x - 10) / 100) * mw;
+    const my0 = (Math.max(0, zona.y - 12) / 100) * mh;
+    const mx1 = (Math.min(100, zona.x + zona.w + 10) / 100) * mw;
+    const my1 = (Math.min(100, zona.y + zona.h + 12) / 100) * mh;
+    const r = Math.min(mw, mh) * 0.12;
+    kctx.fillStyle = '#fff';
+    kctx.beginPath();
+    kctx.moveTo(mx0 + r, my0);
+    kctx.lineTo(mx1 - r, my0);
+    kctx.quadraticCurveTo(mx1, my0, mx1, my0 + r);
+    kctx.lineTo(mx1, my1 - r);
+    kctx.quadraticCurveTo(mx1, my1, mx1 - r, my1);
+    kctx.lineTo(mx0 + r, my1);
+    kctx.quadraticCurveTo(mx0, my1, mx0, my1 - r);
+    kctx.lineTo(mx0, my0 + r);
+    kctx.quadraticCurveTo(mx0, my0, mx0 + r, my0);
+    kctx.closePath();
+    kctx.fill();
+    lctx.globalCompositeOperation = 'destination-in';
+    lctx.imageSmoothingEnabled = true;
+    lctx.drawImage(mask, 0, 0, mw, mh, 0, 0, W, H);
+    // funde tambien el borde de la foto contra el fondo (que es la misma foto extendida)
+    const fmw = 90;
+    const fmh = Math.max(1, Math.round((fmw * H) / W));
+    const mfoto = createCanvas(fmw, fmh);
+    const mfctx = mfoto.getContext('2d') as any;
+    mfctx.fillStyle = '#fff';
+    mfctx.fillRect((dx / W) * fmw, (dy / H) * fmh, Math.max(1, (dw / W) * fmw), Math.max(1, (dh / H) * fmh));
+    lctx.drawImage(mfoto, 0, 0, fmw, fmh, 0, 0, W, H);
+  }
   ctx.drawImage(capa, 0, 0);
 }
 
@@ -558,6 +578,7 @@ export async function renderLayout(input: {
   layout: Layout;
   foto: string;
   foto_caja?: [number, number, number, number] | null;
+  fondo?: string | null;
   logo?: string;
   textos: Record<string, string>;
   variante?: string;
@@ -583,12 +604,16 @@ export async function renderLayout(input: {
   const ctx = canvas.getContext('2d') as any;
 
   const img = await loadImage(aBuffer(input.foto));
+  let escenaFondo: any = null;
+  if (typeof input.fondo === 'string' && input.fondo) {
+    try { escenaFondo = await loadImage(aBuffer(input.fondo)); } catch { escenaFondo = null; }
+  }
   const cajaFotoNum = Array.isArray(input.foto_caja) && input.foto_caja.length === 4 ? input.foto_caja.map(Number) : null;
   const cajaFotoOk =
     cajaFotoNum && cajaFotoNum.length === 4 && cajaFotoNum.every((v) => Number.isFinite(v))
       ? (cajaFotoNum as [number, number, number, number])
       : null;
-  if (cajaFotoOk) encajarFotoEnZona(ctx, img, L.zonas.producto, cajaFotoOk, W, H);
+  if (cajaFotoOk) encajarFotoEnZona(ctx, img, L.zonas.producto, cajaFotoOk, W, H, escenaFondo);
   else cubrir(ctx, img, W, H);
 
   const muestra = createCanvas(W, H);
