@@ -118,8 +118,8 @@ export default function Page() {
         if (C.fase === 'final') {
           setRes(C);
         } else if (C.fase === 'fidelidad_fallida') {
-          setEtapa('Segunda falla de fidelidad; integro la foto original mejorada…');
-          const D = await post({ fase: 'respaldo', verificacion: C.verificacion, ...comun });
+          setEtapa('La recreación no pasó la verificación; compongo con tu foto original mejorada, sin IA…');
+          const D = await post({ fase: 'respaldo', verificacion: C.verificacion, intentos_previos: C.intentos ?? 1, ...comun });
           acum.push(limpiar(D));
           setFases(acum.slice());
           setRes(D);
@@ -203,6 +203,7 @@ export default function Page() {
             Foto: {res.analisis?.angulo} / {res.analisis?.calidad} / completo: {String(res.analisis?.completo)} ·
             Total: {Math.round(totalMs / 100) / 10} s · ~USD {Math.round(totalUsd * 10000) / 10000}
           </p>
+          {res.aviso ? <p style={{ fontSize: 13, color: '#8a5a00' }}>{res.aviso}</p> : null}
           <img src={res.image} alt="pieza" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
           {res.escena ? (
             <>
