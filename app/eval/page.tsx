@@ -68,6 +68,7 @@ function limpiar(j: any) {
   if (!j) return j;
   const c = { ...j };
   delete c.foto_mejorada;
+  delete c.foto_referencia;
   delete c.foto_contorno;
   delete c.image;
   if (typeof c.escena === 'string' && c.escena.startsWith('data:')) delete c.escena;
@@ -150,6 +151,7 @@ export default function EvalPage() {
         pieza: A.pieza,
         analisis: A.analisis,
         foto_mejorada: A.foto_mejorada,
+        foto_referencia: A.foto_referencia,
         foto_contorno: A.foto_contorno,
         caja_mejorada: A.caja_mejorada,
         escena: A.escena, escena_fondo: A.escena_fondo,
