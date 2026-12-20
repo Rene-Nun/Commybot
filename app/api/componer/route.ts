@@ -78,7 +78,7 @@ function aCuadroGenerado(L: Layout, z: ZonaCaja, iw = 1024, ih = 1024) {
   };
 }
 
-type Base = { L: Layout; escena: string; paleta: string[]; anguloTexto: string };
+type Base = { L: Layout; escena: string; fondo: string; paleta: string[]; anguloTexto: string };
 
 function parsePaleta(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String);
@@ -110,14 +110,16 @@ function motivoClasificacion(a: Partial<AnalisisFoto>): string {
   return 'ok';
 }
 
-function construirBase(layoutId: string, escena: string, paleta: string[]): Base | null {
+function construirBase(layoutId: string, escena: string, paleta: string[], fondo?: string): Base | null {
   const L = LAYOUTS[layoutId];
   if (!L) return null;
   const anguloReq = L.angulo_camara || 'picado_suave';
   // La decoracion declarada por el layout la dibuja el motor (renderLayout), no el modelo de imagen.
+  const escenaOk = escena || 'El producto en su ambiente natural de venta; luz natural y creíble';
   return {
     L,
-    escena: escena || 'El producto en su ambiente natural de venta; luz natural y creíble',
+    escena: escenaOk,
+    fondo: fondo || escenaOk,
     paleta,
     anguloTexto: ANGULO_TEXTO[anguloReq] || ANGULO_TEXTO.picado_suave,
   };
@@ -147,7 +149,7 @@ function promptEscenaDe(b: Base, motivo?: string): string {
   const libres = (b.L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(b.L, z));
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
-  frases.push('Ambiente: ' + b.escena + '.');
+  frases.push('Ambiente: ' + (b.fondo || b.escena) + '.');
   frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente, sin el producto; del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie despejada y limpia donde después se posa el producto, con espacio libre.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
@@ -323,6 +325,7 @@ async function fasePreparar(req: Request, body: any) {
   const anguloReq = L.angulo_camara || 'picado_suave';
   if (analisis.ok) contarUsoVL(conteo, analisis.uso);
   let motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
+  let recaja: { ok: boolean; completa: boolean; caja: number[] | null } | null = null;
   if (motivoClas === 'cortada_por_el_marco' && analisis.completo === true && analisis.caja) {
     // Contradiccion: el analisis dice completo pero la caja toca el borde del cuadro.
     // Se pide una vez la caja corregida que encierre todo el producto.
@@ -330,6 +333,7 @@ async function fasePreparar(req: Request, body: any) {
     const rb = await reboxProducto({ key: DASHSCOPE_API_KEY, foto, caja: analisis.caja as [number, number, number, number] });
     tiempos.recaja_ms = Date.now() - tRb;
     if (rb.ok) contarUsoVL(conteo, rb.uso);
+    recaja = { ok: rb.ok, completa: rb.completa, caja: rb.caja ? [Math.round(rb.caja[0]), Math.round(rb.caja[1]), Math.round(rb.caja[2]), Math.round(rb.caja[3])] : null };
     if (rb.ok && rb.caja) {
       analisis = { ...analisis, caja: rb.caja };
       if (rb.completa === false) {
@@ -348,6 +352,7 @@ async function fasePreparar(req: Request, body: any) {
   const contorno = await recortarContorno(mejorada);
   tiempos.recorte_ms = Date.now() - tRec;
 
+  const escenaFondo = csConceptos.length && csConceptos[0].fondo ? csConceptos[0].fondo : '';
   let escena = csConceptos.length ? csConceptos[0].escena : '';
   const escenaOrigen = escena ? 'director' : 'respaldo';
   const escenaDiagnostico = escena ? '' : String(ultimoDiagnosticoDirector || '').slice(0, 200);
@@ -370,6 +375,8 @@ async function fasePreparar(req: Request, body: any) {
     contorno: { ok: contorno.ok, cobertura: contorno.cobertura, motivo: contorno.motivo || '' },
     caja_mejorada: cajaMejorada,
     escena,
+    escena_fondo: escenaFondo,
+    ...(recaja ? { recaja } : {}),
     escena_origen: escenaOrigen,
     escena_diagnostico: escenaDiagnostico,
     tiempos,
@@ -397,7 +404,7 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
   const fotoMejorada = typeof body.foto_mejorada === 'string' ? body.foto_mejorada : '';
   if (!fotoMejorada.startsWith('data:image/')) return { error: NextResponse.json({ error: 'Falta la foto preparada' }, { status: 400 }) };
   if (!DASHSCOPE_API_KEY) return { error: NextResponse.json({ error: 'Falta DASHSCOPE_API_KEY' }, { status: 500 }) };
-  const base = construirBase(L.id, String(body.escena || ''), parsePaleta(body.paleta));
+  const base = construirBase(L.id, String(body.escena || ''), parsePaleta(body.paleta), String(body.escena_fondo || ''));
   if (!base) return { error: NextResponse.json({ error: 'Layout desconocido' }, { status: 400 }) };
   const analisis = body.analisis && typeof body.analisis === 'object' ? body.analisis : {};
   const fotoCaja = parseCaja(body.caja_mejorada);
