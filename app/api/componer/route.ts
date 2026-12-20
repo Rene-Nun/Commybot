@@ -175,15 +175,13 @@ function promptRecrearDe(b: Base, descripcion: string, faltas?: string[], motivo
   const libres = (b.L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(b.L, z));
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
-  frases.push('Imagen 1 es la foto de referencia del producto. Imagen 2 es la escena del anuncio con la zona del producto despejada. Imagen 3 es la guía de composición: la misma escena de Imagen 2 con el producto ya colocado en su lugar y a su tamaño final.');
-  frases.push('La imagen de salida conserva el encuadre, el ambiente y la luz de Imagen 2; de Imagen 1 solo toma el producto.');
-  frases.push('Ambiente: ' + b.fondo + '.');
+  frases.push('Imagen 1 es la foto de referencia del producto. Imagen 2 es la composición final: la escena del anuncio con el producto ya colocado en su lugar y a su tamaño final.');
   frases.push(
-    'Recrea el producto de Imagen 1 dentro de la escena de Imagen 2 en el mismo lugar y con el mismo tamaño que ocupa en Imagen 3, integrado a la mesa con su sombra de contacto y con el ángulo de cámara de la escena: ' +
+    'Recrea el producto de Imagen 1 en el mismo lugar y con el mismo tamaño que ocupa en Imagen 2, integrado a la mesa con su sombra de contacto y con el ángulo de cámara de la escena: ' +
       (descripcion || 'el producto de la referencia') +
       '. Conserva el mismo número de piezas, los mismos colores y, si hay empaque, el mismo texto de la etiqueta.'
   );
-  frases.push('El producto se ve completo dentro de la zona de Imagen 3 (del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto) y el resto de la escena queda igual que en Imagen 2.');
+  frases.push('El resto de la escena de Imagen 2 (la mesa, el ambiente, la luz y las zonas despejadas) queda igual; el producto queda completo dentro de la zona que ocupa en Imagen 2 (del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto).');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
@@ -298,8 +296,12 @@ async function validarEscenaContrato(
       ? { version: rep.logo.version, contraste: rep.logo.contraste, umbral: rep.logo.umbral, velo: !!rep.logo.velo }
       : null;
     if (rep.logo && rep.logo.velo) velos.push('logo');
-    fallosRender = Array.isArray(rep.fallos) ? rep.fallos.map(String) : [];
-    renderOk = rep.ok === true;
+    // La compuerta de imagen solo juzga el contraste (lo que depende de la escena). Otros
+    // fallos del reporte (largo de un texto, etc.) se arreglan en su propio paso.
+    const malos = rep.textos.filter((m) => m.contraste < m.umbral).map((m) => m.id + ': ' + m.contraste + ' < ' + m.umbral);
+    const logoMalo = rep.logo && rep.logo.presente && (rep.logo.contraste ?? 99) < (rep.logo.umbral ?? 3) ? ['logo: ' + rep.logo.contraste + ' < ' + (rep.logo.umbral ?? 3)] : [];
+    fallosRender = (Array.isArray(rep.fallos) ? rep.fallos.map(String) : []).filter((f) => !/^contraste /.test(f)).concat(malos, logoMalo);
+    renderOk = malos.length === 0 && logoMalo.length === 0;
   } catch {
     fallosRender = ['error_al_medir'];
     renderOk = false;
@@ -359,19 +361,10 @@ async function generarEscenaValidada(base: Base, L: Layout, medida: EntradaMedid
   if (bueno) return { fondo: bueno.fondo, validaciones, revision: bueno.sv.revision, aviso: '' };
   const continuo = [...intentos].reverse().find((x) => x.sv.sem) || [...intentos].reverse().find((x) => x.sv.val && x.sv.val.lienzo);
   if (!continuo) {
-    tiempos.total_ms = Date.now() - t0;
     return {
-      error: NextResponse.json(
-        {
-          error: 'La escena generada no cumplió el contrato del layout dos veces (' + sv.motivo + '). No se compuso la pieza.',
-          fase: 'escena_invalida',
-          validaciones,
-          revisiones,
-          tiempos,
-          costo: costoDe(conteo),
-        },
-        { status: 422 }
-      ),
+      error: 'La escena generada no cumplió el encuadre del layout dos veces (' + (sv.motivo || 'sin motivo') + ').',
+      validaciones,
+      revisiones,
     };
   }
   return {
@@ -599,17 +592,25 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
 async function faseGenerar(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, analisis, fotoReferencia, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, analisis, fotoReferencia, fotoMejorada, tiempos, conteo, t0 } = ctx;
   const medida = entradaMedida(body, pieza);
   const desc = String(analisis.descripcion || '');
 
   const esc = await generarEscenaValidada(base, L, medida, tiempos, conteo, t0);
-  if ('error' in esc) return esc.error;
+  if ('error' in esc) {
+    return componer(body, L, pieza, fotoMejorada, {
+      ruta: 'foto_original',
+      intentos: 0,
+      verificacion: null,
+      fotoCaja: null,
+      aviso: esc.error + ' Se compuso tu foto original mejorada con los textos del layout.',
+    }, tiempos, conteo, t0);
+  }
   const avisoEscena = esc.aviso || '';
 
   const t = Date.now();
   const guia = await componerGuia(esc.fondo, fotoReferencia, L.zonas.producto);
-  const candidata = await generarImg(promptRecrearDe(base, desc), [fotoReferencia, esc.fondo, guia], conteo);
+  const candidata = await generarImg(promptRecrearDe(base, desc), [fotoReferencia, guia], conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
   const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
@@ -642,7 +643,7 @@ async function faseGenerar(body: any) {
 async function faseRecrear(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, analisis, fotoReferencia, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, analisis, fotoReferencia, fotoMejorada, tiempos, conteo, t0 } = ctx;
   const medida = entradaMedida(body, pieza);
   const desc = String(analisis.descripcion || '');
   const faltas = Array.isArray(body.faltas) ? body.faltas.map(String).filter(Boolean).slice(0, 6) : [];
@@ -654,14 +655,22 @@ async function faseRecrear(body: any) {
   let avisoEscena = typeof body.aviso_escena === 'string' ? body.aviso_escena.slice(0, 400) : '';
   if (!escena) {
     const esc = await generarEscenaValidada(base, L, medida, tiempos, conteo, t0);
-    if ('error' in esc) return esc.error;
+    if ('error' in esc) {
+      return componer(body, L, pieza, fotoMejorada, {
+        ruta: 'foto_original',
+        intentos: intentosHechos,
+        verificacion: null,
+        fotoCaja: null,
+        aviso: esc.error + ' Se compuso tu foto original mejorada con los textos del layout.',
+      }, tiempos, conteo, t0);
+    }
     escena = esc.fondo;
     avisoEscena = esc.aviso || '';
   }
 
   const t = Date.now();
   const guia = await componerGuia(escena, fotoReferencia, L.zonas.producto);
-  const candidata = await generarImg(promptRecrearDe(base, desc, faltas, motivoEscena), [fotoReferencia, escena, guia], conteo);
+  const candidata = await generarImg(promptRecrearDe(base, desc, faltas, motivoEscena), [fotoReferencia, guia], conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
   const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
@@ -676,28 +685,8 @@ async function faseRecrear(body: any) {
     }
   }
   tiempos.total_ms = Date.now() - t0;
-  const completo = body.analisis && body.analisis.completo === true;
-  const falloEscena = !!(v.ok && v.fiel && valEscena && !valEscena.sem);
-  const motivoFallo = falloEscena ? 'La recreación fue fiel pero no cumplió el contrato de escena' : 'La recreación del producto no pasó la verificación de fidelidad';
-  if (!completo) {
-    return NextResponse.json(
-      {
-        error: motivoFallo + ', y la foto original está cortada. Sube otra foto del producto donde se vea completo.',
-        fase: 'requiere_otra_foto',
-        requiere_otra_foto: true,
-        intentos: intentosHechos,
-        verificacion: v,
-        validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
-        revision_escena: valEscena ? valEscena.revision : null,
-        tiempos,
-        costo: costoDe(conteo),
-      },
-      { status: 422 }
-    );
-  }
   return NextResponse.json({
     fase: 'fidelidad_fallida',
-    requiere_otra_foto: false,
     intentos: intentosHechos,
     ...(avisoEscena ? { aviso_escena: avisoEscena } : {}),
     verificacion: v,
@@ -708,46 +697,40 @@ async function faseRecrear(body: any) {
   });
 }
 
-// Fase 4 (ultimo recurso, solo tras doble fallo de la recreacion): escena nueva validada y
-// compone con el recorte real de la foto. Solo con un contorno confiable y que no toque el
-// marco; si no, se pide otra foto en vez de pegar un rectangulo.
+// Fase 4 (ultimo recurso, tras dos recreaciones fallidas): nunca pide otra foto. Si hay
+// contorno confiable, compone el recorte real del producto dentro de una escena nueva; si no,
+// compone la foto mejorada del dueño a sangre con los textos y el logo del layout.
 async function faseRespaldo(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, fotoContorno, fotoCaja, contornoOk, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, fotoMejorada, fotoContorno, fotoCaja, contornoOk, tiempos, conteo, t0 } = ctx;
   const medida = entradaMedida(body, pieza);
   const verificacion = body.verificacion && typeof body.verificacion === 'object' ? (body.verificacion as VerificacionFidelidad) : null;
   const intentos = Math.max(1, Number(body.intentos_previos) || 1);
-  if (!contornoOk || !fotoCaja || cajaCortada(fotoCaja)) {
-    tiempos.total_ms = Date.now() - t0;
-    return NextResponse.json(
-      {
-        error: !contornoOk || !fotoCaja
-          ? 'No se pudo separar el producto del fondo de la foto. Sube otra foto donde el producto se vea completo y con buena luz.'
-          : 'La recreación no logró colocar el producto dentro de su zona y tu foto tiene el producto hasta el borde del cuadro. Sube una foto del producto completo con un poco de margen alrededor.',
-        fase: 'requiere_otra_foto',
-        requiere_otra_foto: true,
+  const avisoBase = verificacion && verificacion.fiel === true
+    ? 'La recreación fue fiel pero no cumplió el encuadre del layout; se compuso con tu foto.'
+    : 'La recreación no pasó la verificación de fidelidad; se compuso con tu foto.';
+  if (contornoOk && fotoCaja && fotoContorno) {
+    const g = await generarEscenaValidada(base, L, medida, tiempos, conteo, t0);
+    if (!('error' in g)) {
+      return componer(body, L, pieza, fotoContorno, {
+        ruta: 'original_mejorada_tras_fallo',
         intentos,
         verificacion,
-        tiempos,
-        costo: costoDe(conteo),
-      },
-      { status: 422 }
-    );
+        fotoCaja,
+        fondo: g.fondo,
+        revision: g.revision,
+        aviso_escena: g.aviso || undefined,
+        aviso: avisoBase + ' Se compuso tu foto original mejorada sobre una escena nueva.',
+      }, tiempos, conteo, t0);
+    }
   }
-  const g = await generarEscenaValidada(base, L, medida, tiempos, conteo, t0);
-  if ('error' in g) return g.error;
-  return componer(body, L, pieza, fotoContorno, {
-    ruta: 'original_mejorada_tras_fallo',
+  return componer(body, L, pieza, fotoMejorada, {
+    ruta: 'foto_original',
     intentos,
     verificacion,
-    fotoCaja,
-    fondo: g.fondo,
-    revision: g.revision,
-    aviso_escena: g.aviso || undefined,
-    aviso: verificacion && verificacion.fiel === true
-      ? 'La recreación fue fiel pero no cumplió el contrato de escena; se compuso tu foto original mejorada sobre una escena nueva.'
-      : 'La recreación no pasó la verificación de fidelidad; se compuso tu foto original mejorada sobre una escena nueva.',
+    fotoCaja: null,
+    aviso: avisoBase,
   }, tiempos, conteo, t0);
 }
 

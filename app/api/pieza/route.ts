@@ -46,6 +46,25 @@ async function deepseek(system: string, user: string, max_tokens: number, temper
   return typeof raw === 'string' ? raw : JSON.stringify(raw || '');
 }
 
+// Si el redactor se pasa del tope de caracteres, recorta por oración completa (si conserva al
+// menos la mitad) o por palabra completa sin dejar conectores colgando. Asi el layout nunca
+// recibe un texto que no quepa.
+function recortarATope(val: string, max: number): string {
+  if (!max || val.length <= max) return val;
+  const corte = val.slice(0, max);
+  const fin = Math.max(corte.lastIndexOf('. '), corte.lastIndexOf('.'), corte.lastIndexOf('!'), corte.lastIndexOf('?'), corte.lastIndexOf('…'));
+  if (fin >= Math.floor(max * 0.5)) return val.slice(0, fin + 1).trim();
+  let t = corte;
+  if (val[max] && !/\s/.test(val[max])) {
+    const i = t.lastIndexOf(' ');
+    if (i > 0) t = t.slice(0, i);
+  }
+  t = t.replace(/[\s,;:.\-–—]+$/, '');
+  const conectores = /(^|\s)(y|o|de|del|con|para|en|a|el|la|los|las|un|una|que|por|al|su|sus)$/i;
+  while (conectores.test(t) && t.length > 12) t = t.replace(conectores, '').replace(/[\s,;:.\-–—]+$/, '');
+  return t.trim().slice(0, max).trim();
+}
+
 function jsonDe(txt: string): Record<string, unknown> | null {
   const m = txt.replace(/```json|```/g, '').match(/\{[\s\S]*\}/);
   if (!m) return null;
@@ -147,6 +166,15 @@ export async function POST(req: Request) {
         textos[id] = val;
       }
       if (!fallos.length) break;
+    }
+
+    // Ajuste final por codigo: si algun texto sigue pasando del tope, se recorta aqui.
+    for (const [id, z] of zonas) {
+      const val = textos[id];
+      if (val && z.max_caracteres && val.length > z.max_caracteres) {
+        textos[id] = recortarATope(val, z.max_caracteres);
+        fallos = fallos.filter((f) => !f.startsWith(id + ' pasa de '));
+      }
     }
 
     return NextResponse.json({
