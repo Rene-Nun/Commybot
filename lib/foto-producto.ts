@@ -111,7 +111,7 @@ export function cajaEnRecorte(caja: Caja | null): Caja | null {
 // Recorte por contorno: quita el fondo de la foto del producto (crecimiento de region desde los
 // bordes hacia adentro). Devuelve PNG con transparencia. Si el resultado es improbable (no
 // encuentra producto o se come toda la foto), devuelve la foto original y ok:false.
-export type ResultadoContorno = { foto: string; ok: boolean; cobertura: number; motivo?: string };
+export type ResultadoContorno = { foto: string; ok: boolean; cobertura: number; caja?: Caja; motivo?: string };
 
 export async function recortarContorno(dataUrl: string): Promise<ResultadoContorno> {
   try {
@@ -196,6 +196,21 @@ export async function recortarContorno(dataUrl: string): Promise<ResultadoContor
     if (cobertura < 0.04 || cobertura > 0.96) {
       return { foto: dataUrl, ok: false, cobertura: Math.round(cobertura * 1000) / 1000, motivo: 'contorno_improbable' };
     }
+    let minx = w, miny = h, maxx = -1, maxy = -1;
+    for (const p of mejor) {
+      const x = p % w;
+      const y = (p / w) | 0;
+      if (x < minx) minx = x;
+      if (x > maxx) maxx = x;
+      if (y < miny) miny = y;
+      if (y > maxy) maxy = y;
+    }
+    const caja: Caja = [
+      Math.round((minx / w) * 1000) / 10,
+      Math.round((miny / h) * 1000) / 10,
+      Math.round(((maxx - minx + 1) / w) * 1000) / 10,
+      Math.round(((maxy - miny + 1) / h) * 1000) / 10,
+    ];
 
     const mascara = createCanvas(w, h);
     const mctx = mascara.getContext('2d') as any;
@@ -209,7 +224,7 @@ export async function recortarContorno(dataUrl: string): Promise<ResultadoContor
     sctx.globalCompositeOperation = 'destination-in';
     sctx.imageSmoothingEnabled = true;
     sctx.drawImage(mascara, 0, 0, w, h, 0, 0, img.width, img.height);
-    return { foto: 'data:image/png;base64,' + salida.toBuffer('image/png').toString('base64'), ok: true, cobertura: Math.round(cobertura * 1000) / 1000 };
+    return { foto: 'data:image/png;base64,' + salida.toBuffer('image/png').toString('base64'), ok: true, cobertura: Math.round(cobertura * 1000) / 1000, caja };
   } catch (e) {
     return { foto: dataUrl, ok: false, cobertura: 0, motivo: e instanceof Error ? e.message.slice(0, 120) : 'error' };
   }

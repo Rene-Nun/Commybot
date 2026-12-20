@@ -149,7 +149,7 @@ export async function verificarFidelidad(o: { key: string; original: string; gen
     { type: 'image_url', image_url: { url: orig } },
     { type: 'image_url', image_url: { url: gen } },
     { type: 'text', text: texto },
-  ], 300);
+  ], 600);
   const obj = r.obj || {};
   const fiel = obj.fiel === true || obj.fiel === 'true';
   const faltas = Array.isArray(obj.faltas) ? obj.faltas.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 6) : [];

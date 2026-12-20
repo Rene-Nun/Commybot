@@ -349,8 +349,23 @@ async function fasePreparar(req: Request, body: any) {
   if (analisis.ok) contarUsoVL(conteo, analisis.uso);
   let motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
   let recaja: { ok: boolean; completa: boolean; caja: number[] | null } | null = null;
+
+  const tRec = Date.now();
+  // La recreacion y la verificacion de fidelidad miran la foto completa mejorada: una caja
+  // equivocada del analisis no debe dejar fuera parte del producto.
+  const referencia = await recortarYMejorar(foto, null);
+  // El contorno se mide sobre la foto completa: sus pixeles dan la caja real del producto, sin
+  // depender de la caja que devolvio la vision.
+  const contornoFull = await recortarContorno(referencia);
+  const cajaContorno = contornoFull.ok && contornoFull.caja ? contornoFull.caja : null;
+  if (cajaContorno && analisis.completo === true && !cajaCortada(cajaContorno)) {
+    // El producto cabe entero en el cuadro segun sus pixeles: la caja de la vision estaba corta.
+    analisis = { ...analisis, caja: cajaContorno };
+    if (motivoClas === 'cortada_por_el_marco') motivoClas = 'ok';
+  }
+
   if (motivoClas === 'cortada_por_el_marco' && analisis.completo === true && analisis.caja) {
-    // Contradiccion: el analisis dice completo pero la caja toca el borde del cuadro.
+    // Contradiccion: el analisis dice completo y la caja toca el borde del cuadro.
     // Se pide una vez la caja corregida que encierre todo el producto.
     const tRb = Date.now();
     const rb = await reboxProducto({ key: DASHSCOPE_API_KEY, foto, caja: analisis.caja as [number, number, number, number] });
@@ -359,21 +374,24 @@ async function fasePreparar(req: Request, body: any) {
     recaja = { ok: rb.ok, completa: rb.completa, caja: rb.caja ? [Math.round(rb.caja[0]), Math.round(rb.caja[1]), Math.round(rb.caja[2]), Math.round(rb.caja[3])] : null };
     if (rb.ok) {
       if (rb.caja) analisis = { ...analisis, caja: rb.caja };
-      // Si la vision con la caja marcada dice que el producto queda fuera, el analisis queda incompleto.
-      if (rb.completa === false) analisis = { ...analisis, completo: false };
       motivoClas = motivoClasificacion(analisis as Partial<AnalisisFoto>);
     }
   }
   if (motivoClas === 'ok' && !anguloCompatible(anguloReq, analisis.angulo)) motivoClas = 'angulo';
-  const compatible = motivoClas === 'ok';
 
-  const tRec = Date.now();
   const mejorada = await recortarYMejorar(foto, analisis.caja);
-  const cajaMejorada = cajaEnRecorte(analisis.caja);
-  const contorno = await recortarContorno(mejorada);
-  // La recreacion y la verificacion de fidelidad miran la foto completa mejorada: una caja
-  // equivocada del analisis no debe dejar fuera parte del producto.
-  const referencia = await recortarYMejorar(foto, null);
+  let contorno = contornoFull;
+  let cajaMejorada: [number, number, number, number] | null = null;
+  if (contornoFull.ok) {
+    // El recorte por contorno sale de la foto completa y su caja se mide en esos mismos pixeles.
+    cajaMejorada = cajaContorno;
+  } else {
+    contorno = await recortarContorno(mejorada);
+    cajaMejorada = cajaEnRecorte(analisis.caja);
+  }
+  // Sin contorno confiable el producto no se integra por recorte: nunca se pega un rectangulo.
+  if (motivoClas === 'ok' && (contorno.ok !== true || !cajaMejorada)) motivoClas = 'sin_recorte';
+  const compatible = motivoClas === 'ok';
   tiempos.recorte_ms = Date.now() - tRec;
 
   const ambienteRespaldo = ['El local del negocio a la hora de venta, luz natural de día, la mesa o el mostrador despejados', body.giro ? 'giro ' + String(body.giro) : '', body.tono ? 'tono ' + String(body.tono) : ''].filter(Boolean).join('; ');
@@ -398,7 +416,7 @@ async function fasePreparar(req: Request, body: any) {
     foto_mejorada: mejorada,
     foto_referencia: referencia,
     foto_contorno: contorno.foto,
-    contorno: { ok: contorno.ok, cobertura: contorno.cobertura, motivo: contorno.motivo || '' },
+    contorno: { ok: contorno.ok, cobertura: contorno.cobertura, caja: contorno.ok && contorno.caja ? contorno.caja : null, motivo: contorno.motivo || '' },
     caja_mejorada: cajaMejorada,
     escena,
     escena_fondo: escenaFondo,
@@ -418,6 +436,7 @@ type Contexto = {
   fotoMejorada: string;
   fotoReferencia: string;
   fotoContorno: string;
+  contornoOk: boolean;
   fotoCaja: [number, number, number, number] | null;
   tiempos: Record<string, number>;
   conteo: Conteo;
@@ -437,7 +456,8 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
   const fotoCaja = parseCaja(body.caja_mejorada);
   const fotoContorno = typeof body.foto_contorno === 'string' && body.foto_contorno.startsWith('data:image/') ? body.foto_contorno : fotoMejorada;
   const fotoReferencia = typeof body.foto_referencia === 'string' && body.foto_referencia.startsWith('data:image/') ? body.foto_referencia : fotoMejorada;
-  return { pieza, L, base, fotoReferencia, analisis, fotoMejorada, fotoContorno, fotoCaja, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
+  const contornoOk = body.contorno_ok !== false;
+  return { pieza, L, base, fotoReferencia, analisis, fotoMejorada, fotoContorno, fotoCaja, contornoOk, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
 }
 
 // Fase 2: si la foto es compatible, se genera la escena del layout (sin producto) y el motor
@@ -532,9 +552,24 @@ async function faseRecrear(body: any) {
 async function faseRespaldo(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, fotoMejorada, fotoContorno, fotoCaja, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, fotoMejorada, fotoContorno, fotoCaja, contornoOk, tiempos, conteo, t0 } = ctx;
   const verificacion = body.verificacion && typeof body.verificacion === 'object' ? (body.verificacion as VerificacionFidelidad) : null;
   const intentos = Math.max(1, Number(body.intentos_previos) || 1);
+  if (!contornoOk || !fotoCaja) {
+    tiempos.total_ms = Date.now() - t0;
+    return NextResponse.json(
+      {
+        error: 'No se pudo separar el producto del fondo de la foto. Sube otra foto donde el producto se vea completo y con buena luz.',
+        fase: 'requiere_otra_foto',
+        requiere_otra_foto: true,
+        intentos,
+        verificacion,
+        tiempos,
+        costo: costoDe(conteo),
+      },
+      { status: 422 }
+    );
+  }
   const g = await generarEscenaValidada(base, L, tiempos, conteo, t0);
   if ('error' in g) return g.error;
   return componer(body, L, pieza, fotoContorno, {

@@ -92,7 +92,7 @@ async function pedir(key: string, contenido: unknown[], evitar: string[], contra
           model,
           messages: [{ role: 'user', content: [...contenido, { type: 'text', text: texto }] }],
           temperature: 0.9,
-          max_tokens: 1400,
+          max_tokens: 2200,
         }),
       });
       if (!res.ok) {

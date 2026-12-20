@@ -154,6 +154,7 @@ export default function EvalPage() {
         foto_referencia: A.foto_referencia,
         foto_contorno: A.foto_contorno,
         caja_mejorada: A.caja_mejorada,
+        contorno_ok: A.contorno?.ok === true,
         escena: A.escena, escena_fondo: A.escena_fondo,
         paleta: caso.paleta.trim() || undefined,
         logo: logo || undefined,
