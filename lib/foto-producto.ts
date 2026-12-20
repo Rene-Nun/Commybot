@@ -90,51 +90,6 @@ function mejorar(ctx: any, w: number, h: number): void {
 }
 
 
-// Respaldo fiel: usa la foto real mejorada tal cual, sin pasar por un modelo de imagen.
-// La encaja completa en el lienzo (sin recortar el producto), anclada abajo, sobre una
-// copia desenfocada de si misma que llena las bandas sobrantes.
-export async function prepararFotoFiel(dataUrl: string, ancho: number, alto: number): Promise<string> {
-  try {
-    const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
-    const img = await loadImage(Buffer.from(b64, 'base64'));
-    const c = createCanvas(ancho, alto);
-    const ctx = c.getContext('2d') as any;
-    // fondo: la misma foto reducida a ~30 px y estirada al lienzo (desenfoque barato)
-    const bw = 30;
-    const bh = Math.max(1, Math.round((bw * alto) / ancho));
-    const chico = createCanvas(bw, bh);
-    const cctx = chico.getContext('2d') as any;
-    const sb = Math.max(bw / img.width, bh / img.height);
-    const cw = bw / sb;
-    const ch = bh / sb;
-    cctx.drawImage(img, (img.width - cw) / 2, (img.height - ch) / 2, cw, ch, 0, 0, bw, bh);
-    const blurImg = await loadImage(chico.toBuffer('image/png'));
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(blurImg, 0, 0, bw, bh, 0, 0, ancho, alto);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.fillRect(0, 0, ancho, alto);
-    // foto nitida completa: encaja por el lado mas restrictivo, centrada y anclada abajo
-    const k = Math.min(ancho / img.width, alto / img.height);
-    const dw = Math.max(1, Math.round(img.width * k));
-    const dh = Math.max(1, Math.round(img.height * k));
-    const dx = Math.round((ancho - dw) / 2);
-    const dy = Math.round(alto - dh);
-    if (dy > 8) {
-      const altoSombra = Math.min(36, dy);
-      const sg = ctx.createLinearGradient(0, dy - altoSombra, 0, dy);
-      sg.addColorStop(0, 'rgba(0,0,0,0)');
-      sg.addColorStop(1, 'rgba(0,0,0,0.35)');
-      ctx.fillStyle = sg;
-      ctx.fillRect(0, dy - altoSombra, ancho, altoSombra);
-    }
-    ctx.drawImage(img, 0, 0, img.width, img.height, dx, dy, dw, dh);
-    return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 92).toString('base64');
-  } catch {
-    return dataUrl;
-  }
-}
-
-
 // La caja del producto en coordenadas de la foto ya recortada (mismo margen de 8% que recortarYMejorar).
 export function cajaEnRecorte(caja: Caja | null): Caja | null {
   if (!caja) return null;
