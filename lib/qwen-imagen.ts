@@ -12,8 +12,10 @@ export async function generarImagen(o: { key: string; prompt: string; image?: st
     size: o.size || '1024x1024',
     n: 1,
     response_format: 'b64_json',
-    prompt_extend: true,
-    thinking: true,
+    // El prompt ya trae el contrato completo del layout: sin reescritura ni razonamiento previos,
+    // que sumaban tiempo y hacian que la generacion pasara del limite de la funcion.
+    prompt_extend: false,
+    thinking: false,
     negative_prompt: o.negative || 'texto, logos inventados, producto repetido',
   };
   if (o.image) requestBody.image = o.image;
