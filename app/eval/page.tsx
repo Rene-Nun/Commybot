@@ -169,7 +169,7 @@ export default function EvalPage() {
       let final: any = B;
       if (B.fase === 'reintento') {
         setEtapa('Recreando el producto y verificando su fidelidad…');
-        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, intentos_previos: B.intentos ?? 1, ...comun });
+        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, aviso_escena: B.aviso_escena || undefined, intentos_previos: B.intentos ?? 1, ...comun });
         acum.push(limpiar(C));
         setFases(acum.slice());
         final = C;

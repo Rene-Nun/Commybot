@@ -168,62 +168,45 @@ export type ValidacionEscena = {
   ok: boolean;
   lienzo: boolean;
   zona_producto: boolean;
-  zonas_texto: boolean;
-  ajenos: boolean;
-  escala: boolean;
   motivo: string;
   uso: Uso;
   ms: number;
 };
 
 // Compuerta de validacion de una escena generada contra el contrato del layout.
+// La zona del producto se dibuja como rectangulo rojo sobre la copia que ve la vision: asi la
+// revision juzga lo que se ve dentro del marco dibujado y no porcentajes calculados de memoria.
 // vacia=true: la escena es solo ambiente y la zona del producto debe estar despejada.
-// vacia=false: la escena es la recreacion y el producto debe estar en su zona.
+// vacia=false: la escena es la recreacion y el producto debe estar dentro de su zona.
 export async function validarEscena(o: {
   key: string;
   foto: string;
   zonaProducto: { x: number; y: number; w: number; h: number };
-  zonasLibres: { x: number; y: number; w: number; h: number }[];
+  zonasLibres?: { x: number; y: number; w: number; h: number }[];
   vacia: boolean;
   producto?: string;
   ambiente?: string;
 }): Promise<ValidacionEscena> {
   const foto = await reducirFoto(o.foto);
   const zp = o.zonaProducto;
+  const marcada = await marcarCaja(foto, [zp.x, zp.y, zp.w, zp.h]);
   const lineas: string[] = [];
-  lineas.push('Revisas la foto de fondo de un anuncio contra el contrato de su layout. Eres estricto y literal.');
-  lineas.push(
-    'Zona del producto: del ' + zp.x + ' al ' + (zp.x + zp.w) + ' por ciento del ancho y del ' + zp.y + ' al ' + (zp.y + zp.h) + ' por ciento del alto. ' +
-      (o.vacia
-        ? 'Ahí debe verse una superficie despejada, sin objetos, sin comida y sin platos.'
-        : 'Ahí debe verse el producto' + (o.producto ? ': ' + o.producto : ' del anuncio') + ', completo y colocado en esa zona (no gigante por todo el cuadro).')
-  );
-  for (const z of o.zonasLibres) {
-    lineas.push(
-      'Zona de texto: del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto. Su fondo debe ser tranquilo y liso, sin objetos, comida ni letras.'
-    );
+  lineas.push('Revisas la foto de un anuncio. Tiene un rectángulo rojo dibujado que marca la zona del producto.');
+  if (o.vacia) {
+    lineas.push('zona_producto: true si DENTRO del rectángulo rojo solo se ve la superficie de la mesa (madera, mantel o textura continua), sin objetos, sin platos y sin comida. Los objetos que estén FUERA del rectángulo no cuentan.');
+  } else {
+    lineas.push('zona_producto: true si el producto' + (o.producto ? ' (' + o.producto + ')' : '') + ' se ve completo y DENTRO del rectángulo rojo, aunque toque sus bordes; false si queda fuera del rectángulo, si se ve gigante ocupando casi todo el cuadro o si no aparece.');
   }
-  if (o.ambiente) {
-    lineas.push('Ambiente que pidió el anuncio: ' + o.ambiente + '. Los objetos y alimentos que pertenecen a ese ambiente no son ajenos.');
-  }
-  lineas.push('Devuelve SOLO JSON con esta forma:');
-  lineas.push('{"lienzo":true|false,"zona_producto":true|false,"zonas_texto":true|false,"ajenos":true|false,"escala":true|false,"motivo":"..."}');
   lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
-  lineas.push('zona_producto: true si esa zona cumple lo que se pide arriba; con producto, false si el producto se sale de la zona, se ve gigante ocupando casi todo el cuadro o no aparece ahí.');
-  lineas.push('zonas_texto: true si las zonas de texto tienen fondo tranquilo y liso.');
-  lineas.push('ajenos: true si hay comida, platos o productos que no son del anuncio ni del ambiente pedido (por ejemplo otro platillo en primer plano).');
-  lineas.push('escala: true si la escena está tomada a la distancia de una foto de celular a un producto servido, de modo que un producto real ocuparía la zona del producto y los objetos del ambiente (servilleta, vaso, maceta, silla, vetas de la mesa) guardan esa proporción; false si la mesa o los objetos se ven gigantes o diminutos respecto de esa zona.');
+  lineas.push('Devuelve SOLO JSON: {"lienzo":true|false,"zona_producto":true|false,"motivo":"..."}');
   lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
-  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: lineas.join('\n') }], 220);
+  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: marcada } }, { type: 'text', text: lineas.join('\n') }], 160);
   const obj = r.obj || {};
   const si = (x: unknown) => x === true || x === 'true';
   return {
     ok: !!r.obj,
     lienzo: si(obj.lienzo),
     zona_producto: si(obj.zona_producto),
-    zonas_texto: si(obj.zonas_texto),
-    ajenos: si(obj.ajenos),
-    escala: si(obj.escala),
     motivo: typeof obj.motivo === 'string' ? obj.motivo.replace(/\s+/g, ' ').trim().slice(0, 240) : '',
     uso: r.uso,
     ms: r.ms,

@@ -183,7 +183,7 @@ function promptRecrearDe(b: Base, descripcion: string, faltas?: string[], motivo
       (descripcion || 'el producto de la referencia') +
       '. Conserva el mismo número de piezas, los mismos colores y, si hay empaque, el mismo texto de la etiqueta.'
   );
-  frases.push('El producto se ve completo y grande, ocupando del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto, apoyado sobre la superficie despejada de Imagen 2 y con su sombra de contacto.');
+  frases.push('El producto se ve completo, ocupando del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto, apoyado sobre la superficie despejada de Imagen 2 y con su sombra de contacto.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
@@ -332,26 +332,33 @@ async function validarEscenaContrato(
   return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, revision };
 }
 
-// Genera la escena del anuncio SIN producto a 1024x1280 y la valida contra el contrato del
-// layout; si falla, regenera una vez. Si dos veces falla la estructura (cuadro partido o zona
-// del producto ocupada) no se sigue; si solo queda el fondo de los textos irregular para el
-// render, se devuelve igual y el motor dará legibilidad con velo como último recurso.
+// Genera la escena del anuncio sin producto a 1024x1280 y la valida contra el contrato del
+// layout; si la primera no pasa, regenera una vez. Para seguir solo se exige que la imagen sea
+// una sola toma continua (lienzo) en alguno de los intentos: si la zona del producto quedo con
+// algo encima, la recreacion con dos imagenes todavia puede resolverlo y la compuerta final
+// decide. El contraste lo garantiza el render (color neutro o velo).
 async function generarEscenaValidada(base: Base, L: Layout, medida: EntradaMedida, tiempos: Record<string, number>, conteo: Conteo, t0: number) {
   const te = Date.now();
   const validaciones: (ValidacionEscena | null)[] = [];
   const revisiones: RevisionEscena['revision'][] = [];
+  const intentos: { fondo: string; sv: RevisionEscena }[] = [];
   let fondo = await generarImg(promptEscenaDe(base), null, conteo);
   let sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, medida, tiempos, conteo);
   validaciones.push(sv.val);
   revisiones.push(sv.revision);
+  intentos.push({ fondo, sv });
   if (!sv.ok) {
     fondo = await generarImg(promptEscenaDe(base, sv.motivoPrompt), null, conteo);
     sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, medida, tiempos, conteo);
     validaciones.push(sv.val);
     revisiones.push(sv.revision);
+    intentos.push({ fondo, sv });
   }
   tiempos.escena_ms = Date.now() - te;
-  if (!sv.ok && !sv.sem) {
+  const bueno = intentos.find((x) => x.sv.ok);
+  if (bueno) return { fondo: bueno.fondo, validaciones, revision: bueno.sv.revision, aviso: '' };
+  const continuo = [...intentos].reverse().find((x) => x.sv.sem) || [...intentos].reverse().find((x) => x.sv.val && x.sv.val.lienzo);
+  if (!continuo) {
     tiempos.total_ms = Date.now() - t0;
     return {
       error: NextResponse.json(
@@ -367,7 +374,12 @@ async function generarEscenaValidada(base: Base, L: Layout, medida: EntradaMedid
       ),
     };
   }
-  return { fondo, validaciones, revision: sv.revision };
+  return {
+    fondo: continuo.fondo,
+    validaciones,
+    revision: continuo.sv.revision,
+    aviso: 'La escena vacía no quedó despejada en su zona (' + (sv.motivo || 'sin motivo') + '); se intentó la recreación encima.',
+  };
 }
 
 function origenDe(req: Request): string {
@@ -593,6 +605,7 @@ async function faseGenerar(body: any) {
 
   const esc = await generarEscenaValidada(base, L, medida, tiempos, conteo, t0);
   if ('error' in esc) return esc.error;
+  const avisoEscena = esc.aviso || '';
 
   const t = Date.now();
   const candidata = await generarImg(promptRecrearDe(base, desc), [fotoReferencia, esc.fondo], conteo);
@@ -606,13 +619,14 @@ async function faseGenerar(body: any) {
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
     if (valEscena.ok) {
-      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: valEscena.revision }, tiempos, conteo, t0);
+      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: valEscena.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
     }
   }
   tiempos.total_ms = Date.now() - t0;
   return NextResponse.json({
     fase: 'reintento',
     intentos: 1,
+    ...(avisoEscena ? { aviso_escena: avisoEscena } : {}),
     verificacion: v,
     validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
     revision_escena: valEscena ? valEscena.revision : null,
@@ -636,10 +650,12 @@ async function faseRecrear(body: any) {
   const intentosHechos = previos + 1;
 
   let escena = typeof body.escena_vacia === 'string' && body.escena_vacia.startsWith('data:image/') ? body.escena_vacia : '';
+  let avisoEscena = typeof body.aviso_escena === 'string' ? body.aviso_escena.slice(0, 400) : '';
   if (!escena) {
     const esc = await generarEscenaValidada(base, L, medida, tiempos, conteo, t0);
     if ('error' in esc) return esc.error;
     escena = esc.fondo;
+    avisoEscena = esc.aviso || '';
   }
 
   const t = Date.now();
@@ -654,7 +670,7 @@ async function faseRecrear(body: any) {
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
     if (valEscena.ok) {
-      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: valEscena.revision }, tiempos, conteo, t0);
+      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: valEscena.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
     }
   }
   tiempos.total_ms = Date.now() - t0;
@@ -681,6 +697,7 @@ async function faseRecrear(body: any) {
     fase: 'fidelidad_fallida',
     requiere_otra_foto: false,
     intentos: intentosHechos,
+    ...(avisoEscena ? { aviso_escena: avisoEscena } : {}),
     verificacion: v,
     validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
     revision_escena: valEscena ? valEscena.revision : null,
@@ -723,6 +740,7 @@ async function faseRespaldo(body: any) {
     fotoCaja,
     fondo: g.fondo,
     revision: g.revision,
+    aviso_escena: g.aviso || undefined,
     aviso: verificacion && verificacion.fiel === true
       ? 'La recreación fue fiel pero no cumplió el contrato de escena; se compuso tu foto original mejorada sobre una escena nueva.'
       : 'La recreación no pasó la verificación de fidelidad; se compuso tu foto original mejorada sobre una escena nueva.',
@@ -734,7 +752,7 @@ async function componer(
   L: Layout,
   pieza: any,
   escenaFinal: string,
-  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null; revision?: RevisionEscena['revision'] | null },
+  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; aviso_escena?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null; revision?: RevisionEscena['revision'] | null },
   tiempos: Record<string, number>,
   conteo: Conteo,
   t0: number
@@ -764,6 +782,7 @@ async function componer(
     intentos_recreacion: extra.intentos,
     verificacion: extra.verificacion,
     ...(extra.aviso ? { aviso: extra.aviso } : {}),
+    ...(extra.aviso_escena ? { aviso_escena: extra.aviso_escena } : {}),
     modelo_imagen: MODELO_IMAGEN,
     ...(body.sin_imagen ? {} : { image: 'data:image/png;base64,' + out.png.toString('base64') }),
     ...(body.ver_escena ? { escena: extra.fondo || escenaFinal } : {}),
