@@ -152,7 +152,7 @@ export default function EvalPage() {
         foto_mejorada: A.foto_mejorada,
         foto_contorno: A.foto_contorno,
         caja_mejorada: A.caja_mejorada,
-        escena: A.escena,
+        escena: A.escena, escena_fondo: A.escena_fondo,
         paleta: caso.paleta.trim() || undefined,
         logo: logo || undefined,
       };
