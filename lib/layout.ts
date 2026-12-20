@@ -434,39 +434,30 @@ function encajarFotoEnZona(ctx: any, img: any, zona: ZonaCaja, caja: [number, nu
 
   const mw = 36;
   const mh = Math.max(1, Math.round((mw * H) / W));
-  const fondo = createCanvas(mw, mh);
-  const fctx = fondo.getContext('2d') as any;
-  const sxm = (dx / W) * mw;
-  const sym = (dy / H) * mh;
-  const swm = (dw / W) * mw;
-  const shm = (dh / H) * mh;
-  fctx.drawImage(img, sxm, sym, swm, shm);
-  try {
-    const datos = fctx.getImageData(0, 0, mw, mh);
-    const d = datos.data as Uint8ClampedArray;
-    const copia = new Uint8ClampedArray(d);
-    const x0i = Math.max(0, Math.floor(sxm));
-    const y0i = Math.max(0, Math.floor(sym));
-    const x1i = Math.min(mw - 1, Math.ceil(sxm + swm) - 1);
-    const y1i = Math.min(mh - 1, Math.ceil(sym + shm) - 1);
-    if (x1i >= x0i && y1i >= y0i) {
-      for (let y = 0; y < mh; y++) {
-        const cy = Math.max(y0i, Math.min(y1i, y));
-        for (let x = 0; x < mw; x++) {
-          const i = (y * mw + x) * 4;
-          if (copia[i + 3] > 0) continue;
-          const cx = Math.max(x0i, Math.min(x1i, x));
-          const j = (cy * mw + cx) * 4;
-          d[i] = copia[j]; d[i + 1] = copia[j + 1]; d[i + 2] = copia[j + 2]; d[i + 3] = 255;
-        }
-      }
-      fctx.putImageData(datos, 0, 0);
-    }
-  } catch {
-    // sin lectura del fondo: se usa la foto ya dibujada
+  // Fondo: la misma foto cubriendo todo el lienzo, reducida en pasos hasta ~W/20 para que al estirarla quede desenfocada.
+  const objetivo = Math.max(48, Math.round(W / 20));
+  let fw = Math.max(1, Math.round(W / 2));
+  let fh = Math.max(1, Math.round((fw * H) / W));
+  let fondo = createCanvas(fw, fh);
+  let fctx = fondo.getContext('2d') as any;
+  const escF = Math.max(fw / img.width, fh / img.height);
+  const dwF = img.width * escF;
+  const dhF = img.height * escF;
+  fctx.imageSmoothingEnabled = true;
+  fctx.drawImage(img, (fw - dwF) / 2, (fh - dhF) / 2, dwF, dhF);
+  while (fw > objetivo) {
+    const nw = Math.max(objetivo, Math.round(fw / 2));
+    const nh = Math.max(1, Math.round((nw * H) / W));
+    const sig = createCanvas(nw, nh);
+    const sctx = sig.getContext('2d') as any;
+    sctx.imageSmoothingEnabled = true;
+    sctx.drawImage(fondo, 0, 0, fw, fh, 0, 0, nw, nh);
+    fondo = sig;
+    fw = nw;
+    fh = nh;
   }
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(fondo, 0, 0, mw, mh, 0, 0, W, H);
+  ctx.drawImage(fondo, 0, 0, fw, fh, 0, 0, W, H);
   ctx.fillStyle = 'rgba(0,0,0,0.2)';
   ctx.fillRect(0, 0, W, H);
 
