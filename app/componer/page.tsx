@@ -103,7 +103,7 @@ export default function Page() {
       setFases(acum.slice());
       const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, caja_mejorada: A.caja_mejorada, escena: A.escena, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
 
-      setEtapa(A.compatible ? 'Acomodando tu foto en el layout…' : 'Recreando el producto y verificando su fidelidad…');
+      setEtapa(A.compatible ? 'Generando la escena y acomodando tu producto…' : 'Recreando el producto y verificando su fidelidad…');
       const B = await post({ fase: 'generar', compatible: A.compatible, ...comun });
       acum.push(limpiar(B));
       setFases(acum.slice());
@@ -118,7 +118,7 @@ export default function Page() {
         if (C.fase === 'final') {
           setRes(C);
         } else if (C.fase === 'fidelidad_fallida') {
-          setEtapa('La recreación no pasó la verificación; compongo con tu foto original mejorada, sin IA…');
+          setEtapa('La recreación no pasó la verificación; compongo tu foto original mejorada sobre una escena nueva…');
           const D = await post({ fase: 'respaldo', verificacion: C.verificacion, intentos_previos: C.intentos ?? 1, ...comun });
           acum.push(limpiar(D));
           setFases(acum.slice());
