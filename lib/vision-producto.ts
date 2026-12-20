@@ -220,26 +220,47 @@ export async function validarEscena(o: {
 }
 
 
-// Revisa una caja de producto que no encierra todo (por ejemplo toca el borde del cuadro aunque el
-// analisis diga completo) y devuelve la caja corregida que encierre todo el producto.
+// Pone la caja marcada en rojo sobre la foto para que la vision la vea.
+async function marcarCaja(dataUrl: string, caja: [number, number, number, number]): Promise<string> {
+  try {
+    const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
+    const img = await loadImage(Buffer.from(b64, 'base64'));
+    const k = Math.min(1, MAX_LADO / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * k));
+    const h = Math.max(1, Math.round(img.height * k));
+    const c = createCanvas(w, h);
+    const ctx = c.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, w, h);
+    ctx.strokeStyle = '#FF0000';
+    ctx.lineWidth = Math.max(4, Math.round(w * 0.012));
+    ctx.strokeRect((caja[0] / 100) * w, (caja[1] / 100) * h, (caja[2] / 100) * w, (caja[3] / 100) * h);
+    return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 90).toString('base64');
+  } catch {
+    return dataUrl;
+  }
+}
+
+// Revisa una caja de producto que toca el borde del cuadro (aunque el analisis diga completo) y
+// devuelve la caja corregida que encierre todo el producto. La caja se dibuja en rojo sobre la foto.
 export async function reboxProducto(o: {
   key: string;
   foto: string;
   caja: [number, number, number, number];
 }): Promise<{ ok: boolean; completa: boolean; caja: [number, number, number, number] | null; uso: Uso; ms: number }> {
-  const foto = await reducirFoto(o.foto);
+  const marcada = await marcarCaja(await reducirFoto(o.foto), o.caja);
   const c = o.caja;
   const texto = [
-    'Foto de un producto para un anuncio.',
-    'La caja marcada es [x, y, ancho, alto] = [' + c.map((n) => Math.round(n)).join(', ') + '] en porcentaje del ancho y alto de la foto.',
+    'La foto tiene un rectángulo rojo marcado.',
+    'Ese rectángulo es la caja [x, y, ancho, alto] = [' + c.map((n) => Math.round(n)).join(', ') + '] en porcentaje del ancho y alto de la foto.',
     'Devuelve SOLO JSON con esta forma:',
     '{"completa":true|false,"caja":[x,y,w,h]}',
-    'completa: true si esa caja encierra todo el producto (con su plato, guarnición o acompañamiento visibles); false si alguna parte del producto queda fuera de la caja.',
+    'completa: true si el rectángulo rojo encierra todo el producto (con su plato, guarnición o acompañamiento visibles); false si alguna parte del producto queda fuera del rectángulo.',
     'caja: el rectángulo corregido que encierra TODO el producto, como [x, y, ancho, alto] en porcentaje del ancho y alto de la foto (0 a 100).',
   ].join('\n');
-  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: texto }], 120);
+  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: marcada } }, { type: 'text', text: texto }], 160);
   const obj = r.obj || {};
-  const arr = Array.isArray(obj.caja) && obj.caja.length === 4 ? obj.caja.map((n) => Number(n)) : null;
+  const arr = Array.isArray(obj.caja) && obj.caja.length === 4 ? (obj.caja as unknown[]).map((n) => Number(n)) : null;
   let caja: [number, number, number, number] | null = null;
   if (arr && arr.every((n) => Number.isFinite(n))) {
     const x = Math.max(0, Math.min(100, arr[0]));
