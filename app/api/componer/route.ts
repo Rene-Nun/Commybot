@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, type AnalisisFoto, type VerificacionFidelidad, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar, prepararFotoFiel } from '@/lib/foto-producto';
+import { recortarYMejorar, cajaEnRecorte } from '@/lib/foto-producto';
 import { conceptos } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -78,7 +78,7 @@ function aCuadroGenerado(L: Layout, z: ZonaCaja, iw = 1024, ih = 1024) {
   };
 }
 
-type Base = { L: Layout; escena: string; paleta: string[]; anguloTexto: string; decoracion: string };
+type Base = { L: Layout; escena: string; paleta: string[]; anguloTexto: string };
 
 function parsePaleta(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String);
@@ -86,23 +86,27 @@ function parsePaleta(v: unknown): string[] {
   return [];
 }
 
+function parseCaja(v: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(v) || v.length !== 4) return null;
+  const n = v.map(Number);
+  if (!n.every((x) => Number.isFinite(x))) return null;
+  return [n[0], n[1], n[2], n[3]];
+}
+
 function construirBase(layoutId: string, escena: string, paleta: string[]): Base | null {
   const L = LAYOUTS[layoutId];
   if (!L) return null;
   const anguloReq = L.angulo_camara || 'picado_suave';
-  const decoracion = L.decoracion
-    ? 'Alrededor del producto hay ' + L.decoracion.tipo + ' de intensidad ' + (L.decoracion.intensidad || 'sutil') + ', sin tapar el producto.'
-    : '';
+  // La decoracion declarada por el layout la dibuja el motor (renderLayout), no el modelo de imagen.
   return {
     L,
     escena: escena || 'El producto en su ambiente natural de venta; luz natural y creíble',
     paleta,
     anguloTexto: ANGULO_TEXTO[anguloReq] || ANGULO_TEXTO.picado_suave,
-    decoracion,
   };
 }
 
-function promptConContrato(o: { L: Layout; escena: string; paleta: string[]; anguloTexto: string; producto: string; decoracion: string }): string {
+function promptConContrato(o: { L: Layout; escena: string; paleta: string[]; anguloTexto: string; producto: string }): string {
   const p = aCuadroGenerado(o.L, o.L.zonas.producto);
   const libres = (o.L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(o.L, z));
   const frases: string[] = [];
@@ -113,17 +117,9 @@ function promptConContrato(o: { L: Layout; escena: string; paleta: string[]; ang
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
-  if (o.decoracion) frases.push(o.decoracion);
   frases.push('La toma es con ' + o.anguloTexto + ', y el producto se ve a tamaño real.');
   frases.push('La paleta dominante es la del lugar; ' + (o.paleta.length ? o.paleta.join(', ') : 'los colores del negocio') + ' solo como acento.');
   return frases.join(' ');
-}
-
-function promptIntegrarDe(b: Base): string {
-  return promptConContrato({
-    ...b,
-    producto: 'Usa la foto de referencia del producto tal cual es: mismos ingredientes, mismas piezas, misma forma, color y empaque originales, integrado a la escena con luz y sombra reales.',
-  });
 }
 
 function promptRecrearDe(b: Base, descripcion: string, faltas?: string[]): string {
@@ -142,6 +138,16 @@ async function generarImg(prompt: string, foto: string, conteo: Conteo): Promise
   conteo.imagenes_entrada += 1;
   const g = await generarImagen({ key: DASHSCOPE_API_KEY, prompt, image: foto });
   return 'data:image/png;base64,' + g.b64;
+}
+
+// Localiza la caja del producto dentro de una escena ya generada, para que el motor la
+// encaje en la zona que declara el layout.
+async function localizarProducto(foto: string, tiempos: Record<string, number>, conteo: Conteo): Promise<[number, number, number, number] | null> {
+  const t = Date.now();
+  const a = await analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: '' });
+  tiempos.encuadre_ms = (tiempos.encuadre_ms || 0) + (Date.now() - t);
+  if (a.ok) contarUsoVL(conteo, a.uso);
+  return Array.isArray(a.caja) && a.caja.length === 4 ? a.caja : null;
 }
 
 function origenDe(req: Request): string {
@@ -227,10 +233,12 @@ async function fasePreparar(req: Request, body: any) {
   const anguloReq = L.angulo_camara || 'picado_suave';
   if (analisis.ok) contarUsoVL(conteo, analisis.uso);
   const compatible =
-    analisis.ok && analisis.completo && analisis.calidad !== 'mala' && anguloCompatible(anguloReq, analisis.angulo);
+    analisis.ok && analisis.completo && analisis.calidad !== 'mala' && anguloCompatible(anguloReq, analisis.angulo) &&
+    Array.isArray(analisis.caja) && analisis.caja.length === 4;
 
   const tRec = Date.now();
   const mejorada = await recortarYMejorar(foto, analisis.caja);
+  const cajaMejorada = cajaEnRecorte(analisis.caja);
   tiempos.recorte_ms = Date.now() - tRec;
 
   let escena = csConceptos.length ? csConceptos[0].escena : '';
@@ -245,6 +253,7 @@ async function fasePreparar(req: Request, body: any) {
     analisis,
     compatible,
     foto_mejorada: mejorada,
+    caja_mejorada: cajaMejorada,
     escena,
     tiempos,
     costo: costoDe(conteo),
@@ -257,6 +266,7 @@ type Contexto = {
   base: Base;
   analisis: Partial<AnalisisFoto> & { descripcion?: string; completo?: boolean };
   fotoMejorada: string;
+  fotoCaja: [number, number, number, number] | null;
   tiempos: Record<string, number>;
   conteo: Conteo;
   t0: number;
@@ -272,30 +282,19 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
   const base = construirBase(L.id, String(body.escena || ''), parsePaleta(body.paleta));
   if (!base) return { error: NextResponse.json({ error: 'Layout desconocido' }, { status: 400 }) };
   const analisis = body.analisis && typeof body.analisis === 'object' ? body.analisis : {};
-  return { pieza, L, base, analisis, fotoMejorada, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
+  const fotoCaja = parseCaja(body.caja_mejorada);
+  return { pieza, L, base, analisis, fotoMejorada, fotoCaja, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
 }
 
-// Fase 2: si la foto es compatible, integra el producto real; si no, primer intento de recreacion
-// con verificacion de fidelidad.
+// Fase 2: si la foto es compatible, el motor encaja la foto real en la zona del layout (sin
+// redibujar el producto); si no, primer intento de recreacion con verificacion de fidelidad.
 async function faseGenerar(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, analisis, fotoMejorada, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, analisis, fotoMejorada, fotoCaja, tiempos, conteo, t0 } = ctx;
 
-  if (body.compatible === true) {
-    const t = Date.now();
-    const escenaFinal = await generarImg(promptIntegrarDe(base), fotoMejorada, conteo);
-    tiempos.escena_ms = Date.now() - t;
-    // La integración también se verifica: el modelo puede alterar ingredientes al redibujar.
-    const tv = Date.now();
-    const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoMejorada, generada: escenaFinal });
-    tiempos.verificacion_ms = Date.now() - tv;
-    if (v.ok) contarUsoVL(conteo, v.uso);
-    if (v.ok && v.fiel) {
-      return componer(body, L, pieza, escenaFinal, { ruta: 'original_mejorada', intentos: 0, verificacion: v }, tiempos, conteo, t0);
-    }
-    tiempos.total_ms = Date.now() - t0;
-    return NextResponse.json({ fase: 'reintento', intentos: 0, verificacion: v, tiempos, costo: costoDe(conteo) });
+  if (body.compatible === true && fotoCaja) {
+    return componer(body, L, pieza, fotoMejorada, { ruta: 'original_mejorada', intentos: 0, verificacion: null, fotoCaja }, tiempos, conteo, t0);
   }
 
   const t = Date.now();
@@ -307,7 +306,10 @@ async function faseGenerar(body: any) {
   if (v.ok) contarUsoVL(conteo, v.uso);
 
   if (v.ok && v.fiel) {
-    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v }, tiempos, conteo, t0);
+    const cajaGen = await localizarProducto(candidata, tiempos, conteo);
+    if (cajaGen) {
+      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: cajaGen }, tiempos, conteo, t0);
+    }
   }
   tiempos.total_ms = Date.now() - t0;
   return NextResponse.json({
@@ -338,7 +340,10 @@ async function faseRecrear(body: any) {
   if (v.ok) contarUsoVL(conteo, v.uso);
 
   if (v.ok && v.fiel) {
-    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v }, tiempos, conteo, t0);
+    const cajaGen = await localizarProducto(candidata, tiempos, conteo);
+    if (cajaGen) {
+      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: cajaGen }, tiempos, conteo, t0);
+    }
   }
   tiempos.total_ms = Date.now() - t0;
   const completo = body.analisis && body.analisis.completo === true;
@@ -371,16 +376,14 @@ async function faseRecrear(body: any) {
 async function faseRespaldo(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, fotoMejorada, tiempos, conteo, t0 } = ctx;
-  const t = Date.now();
-  const escenaFinal = await prepararFotoFiel(fotoMejorada, L.lienzo.ancho, L.lienzo.alto);
-  tiempos.encaje_ms = Date.now() - t;
+  const { pieza, L, fotoMejorada, fotoCaja, tiempos, conteo, t0 } = ctx;
   const verificacion = body.verificacion && typeof body.verificacion === 'object' ? (body.verificacion as VerificacionFidelidad) : null;
   const intentos = Math.max(1, Number(body.intentos_previos) || 1);
-  return componer(body, L, pieza, escenaFinal, {
+  return componer(body, L, pieza, fotoMejorada, {
     ruta: 'original_mejorada_tras_fallo',
     intentos,
     verificacion,
+    fotoCaja,
     aviso: 'La recreación no pasó la verificación de fidelidad; se compuso tu foto original mejorada, sin IA.',
   }, tiempos, conteo, t0);
 }
@@ -390,7 +393,7 @@ async function componer(
   L: Layout,
   pieza: any,
   escenaFinal: string,
-  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string },
+  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; fotoCaja?: [number, number, number, number] | null },
   tiempos: Record<string, number>,
   conteo: Conteo,
   t0: number
@@ -399,6 +402,7 @@ async function componer(
   const out = await renderLayout({
     layout: L,
     foto: escenaFinal,
+    foto_caja: extra.fotoCaja || null,
     logo: typeof body.logo === 'string' && body.logo ? body.logo : undefined,
     textos: pieza.textos || {},
     variante: typeof body.variante === 'string' && body.variante ? body.variante : undefined,
