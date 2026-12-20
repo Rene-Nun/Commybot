@@ -496,6 +496,14 @@ function encajarFotoEnZona(ctx: any, img: any, zona: ZonaCaja, caja: [number, nu
   lctx.globalCompositeOperation = 'destination-in';
   lctx.imageSmoothingEnabled = true;
   lctx.drawImage(mask, 0, 0, mw, mh, 0, 0, W, H);
+  // funde tambien el borde de la foto contra el fondo (que es la misma foto extendida)
+  const fmw = 90;
+  const fmh = Math.max(1, Math.round((fmw * H) / W));
+  const mfoto = createCanvas(fmw, fmh);
+  const mfctx = mfoto.getContext('2d') as any;
+  mfctx.fillStyle = '#fff';
+  mfctx.fillRect((dx / W) * fmw, (dy / H) * fmh, Math.max(1, (dw / W) * fmw), Math.max(1, (dh / H) * fmh));
+  lctx.drawImage(mfoto, 0, 0, fmw, fmh, 0, 0, W, H);
   ctx.drawImage(capa, 0, 0);
 }
 
