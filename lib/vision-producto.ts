@@ -158,3 +158,64 @@ export async function verificarFidelidad(o: { key: string; original: string; gen
     ms: r.ms,
   };
 }
+
+
+export type ValidacionEscena = {
+  ok: boolean;
+  lienzo: boolean;
+  zona_producto: boolean;
+  zonas_texto: boolean;
+  ajenos: boolean;
+  motivo: string;
+  uso: Uso;
+  ms: number;
+};
+
+// Compuerta de validacion de una escena generada contra el contrato del layout.
+// vacia=true: la escena es solo ambiente y la zona del producto debe estar despejada.
+// vacia=false: la escena es la recreacion y el producto debe estar en su zona.
+export async function validarEscena(o: {
+  key: string;
+  foto: string;
+  zonaProducto: { x: number; y: number; w: number; h: number };
+  zonasLibres: { x: number; y: number; w: number; h: number }[];
+  vacia: boolean;
+  producto?: string;
+}): Promise<ValidacionEscena> {
+  const foto = await reducirFoto(o.foto);
+  const zp = o.zonaProducto;
+  const lineas: string[] = [];
+  lineas.push('Revisas la foto de fondo de un anuncio contra el contrato de su layout. Eres estricto y literal.');
+  lineas.push(
+    'Zona del producto: del ' + zp.x + ' al ' + (zp.x + zp.w) + ' por ciento del ancho y del ' + zp.y + ' al ' + (zp.y + zp.h) + ' por ciento del alto. ' +
+      (o.vacia
+        ? 'Ahí debe verse una superficie despejada, sin objetos, sin comida y sin platos.'
+        : 'Ahí debe verse el producto' + (o.producto ? ': ' + o.producto : ' del anuncio') + '.')
+  );
+  for (const z of o.zonasLibres) {
+    lineas.push(
+      'Zona de texto: del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto. Su fondo debe ser tranquilo y liso, sin objetos, comida ni letras.'
+    );
+  }
+  lineas.push('Devuelve SOLO JSON con esta forma:');
+  lineas.push('{"lienzo":true|false,"zona_producto":true|false,"zonas_texto":true|false,"ajenos":true|false,"motivo":"..."}');
+  lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
+  lineas.push('zona_producto: true si esa zona cumple lo que se pide arriba.');
+  lineas.push('zonas_texto: true si las zonas de texto tienen fondo tranquilo y liso.');
+  lineas.push('ajenos: true si hay comida, platos o productos ajenos al anuncio y al ambiente pedido (por ejemplo otro platillo en primer plano).');
+  lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
+  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: lineas.join('
+') }], 220);
+  const obj = r.obj || {};
+  const si = (x: unknown) => x === true || x === 'true';
+  return {
+    ok: !!r.obj,
+    lienzo: si(obj.lienzo),
+    zona_producto: si(obj.zona_producto),
+    zonas_texto: si(obj.zonas_texto),
+    ajenos: si(obj.ajenos),
+    motivo: typeof obj.motivo === 'string' ? obj.motivo.replace(/\s+/g, ' ').trim().slice(0, 240) : '',
+    uso: r.uso,
+    ms: r.ms,
+  };
+}
