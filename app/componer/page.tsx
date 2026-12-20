@@ -41,6 +41,7 @@ function limpiar(j: any) {
   if (!j) return j;
   const c = { ...j };
   delete c.foto_mejorada;
+  delete c.foto_referencia;
   delete c.foto_contorno;
   delete c.image;
   if (typeof c.escena === 'string' && c.escena.startsWith('data:')) delete c.escena;
@@ -102,7 +103,7 @@ export default function Page() {
       const A = await post({ fase: 'preparar', contexto, giro: giro || undefined, tono: tono || undefined, paleta: paleta.trim() || undefined, layout: layoutSel || undefined, foto });
       acum.push(limpiar(A));
       setFases(acum.slice());
-      const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, foto_contorno: A.foto_contorno, caja_mejorada: A.caja_mejorada, escena: A.escena, escena_fondo: A.escena_fondo, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
+      const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, foto_referencia: A.foto_referencia, foto_contorno: A.foto_contorno, caja_mejorada: A.caja_mejorada, escena: A.escena, escena_fondo: A.escena_fondo, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
 
       setEtapa(A.compatible ? 'Generando la escena y acomodando tu producto…' : 'Recreando el producto y verificando su fidelidad…');
       const B = await post({ fase: 'generar', compatible: A.compatible, ...comun });
