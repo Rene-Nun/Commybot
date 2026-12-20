@@ -697,17 +697,11 @@ export async function renderLayout(input: {
         ? veloGeom('declarado', z.velo.intensidad === 'media' ? 0.58 : 0.42, z.velo.color === 'claro' ? [255, 255, 255] : [0, 0, 0])
         : null;
       if (veloFijo && vD) planes.push({ hs: hexDecl, origen: origenDecl, velo: vD });
-      else {
-        planes.push({ hs: hexDecl, origen: origenDecl, velo: null });
-        if (vD) planes.push({ hs: hexDecl, origen: origenDecl, velo: vD });
-      }
-      // Mantener el color de la marca con un velo neutro antes de rendirse a blanco/negro.
+      else planes.push({ hs: hexDecl, origen: origenDecl, velo: null });
       const claridad = hexDecl.reduce((s, h) => s + luminancia(h), 0) / hexDecl.length;
       const rgbDecl: [number, number, number] = claridad >= 0.35 ? [0, 0, 0] : [255, 255, 255];
-      for (const alfa of [0.45, 0.62, 0.78]) {
-        planes.push({ hs: hexDecl, origen: origenDecl, velo: veloGeom('neutro', alfa, rgbDecl) });
-      }
-      // Reparacion linea por linea: lo que no alcanza se cambia a neutro, lo que si alcanza se conserva.
+      // Antes de usar velo: cambiar solo las lineas que no alcanzan contraste al contrario
+      // del fondo de esa zona (blanco o negro, el que contraste mejor).
       const hsS = hexDecl.slice();
       let reemplazadas = 0;
       for (let i = 0; i < numLineasColor; i++) {
@@ -722,6 +716,11 @@ export async function renderLayout(input: {
       }
       if (reemplazadas > 0) {
         planes.push({ hs: hsS, origen: reemplazadas === numLineasColor ? 'neutro' : 'mixto', velo: null });
+      }
+      // El velo declarado o neutro es el ultimo recurso, solo si ni el color ni el neutro alcanzan.
+      if (!veloFijo && vD) planes.push({ hs: hexDecl, origen: origenDecl, velo: vD });
+      for (const alfa of [0.45, 0.62, 0.78]) {
+        planes.push({ hs: hexDecl, origen: origenDecl, velo: veloGeom('neutro', alfa, rgbDecl) });
       }
     }
 
@@ -747,14 +746,21 @@ export async function renderLayout(input: {
     let usoVelo = false;
     if (plan.velo) {
       const v = plan.velo;
+      const borde = Math.max(1, Math.min(px * 1.1, v.vw * 0.22));
+      const paso = Math.max(2, Math.round(v.vw / 60));
       for (const c of [ctx, mctx]) {
-        const grad = c.createLinearGradient(0, v.vy, 0, v.vy + v.vh);
-        grad.addColorStop(0, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aTop + ')');
-        grad.addColorStop(0.5, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aMid + ')');
-        grad.addColorStop(1, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aBot + ')');
         c.save();
-        c.fillStyle = grad;
-        c.fillRect(v.vx, v.vy, v.vw, v.vh);
+        for (let dx = 0; dx < v.vw; dx += paso) {
+          const centro = Math.min(dx + paso / 2, v.vw - (dx + paso / 2));
+          const factor = Math.max(0, Math.min(1, centro / borde));
+          if (factor <= 0.01) continue;
+          const grad = c.createLinearGradient(0, v.vy, 0, v.vy + v.vh);
+          grad.addColorStop(0, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aTop * factor + ')');
+          grad.addColorStop(0.5, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aMid * factor + ')');
+          grad.addColorStop(1, 'rgba(' + v.rgb[0] + ',' + v.rgb[1] + ',' + v.rgb[2] + ',' + v.aBot * factor + ')');
+          c.fillStyle = grad;
+          c.fillRect(v.vx + dx, v.vy, Math.min(paso + 1, v.vw - dx), v.vh);
+        }
         c.restore();
       }
       usoVelo = true;
