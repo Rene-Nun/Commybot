@@ -71,6 +71,9 @@ function normalizar(crudos: unknown): Omit<Concepto, 'novedad'>[] {
   return salida;
 }
 
+// Ultimo motivo por el que el director no devolvio conceptos (para diagnostico de la ruta /api/componer).
+export let ultimoDiagnosticoDirector = '';
+
 async function pedir(key: string, contenido: unknown[], evitar: string[]): Promise<Omit<Concepto, 'novedad'>[]> {
   const texto = evitar.length
     ? INSTRUCCION + '\n\nYa hiciste estas piezas para este negocio; no las repitas: ' + evitar.slice(-4).join(' | ').slice(0, 600)
@@ -85,20 +88,33 @@ async function pedir(key: string, contenido: unknown[], evitar: string[]): Promi
           model,
           messages: [{ role: 'user', content: [...contenido, { type: 'text', text: texto }] }],
           temperature: 0.9,
-          max_tokens: 900,
+          max_tokens: 1400,
         }),
       });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        let cuerpo = '';
+        try { cuerpo = (await res.text()).slice(0, 120); } catch { /* sin cuerpo */ }
+        ultimoDiagnosticoDirector = model + ' respondió ' + res.status + ': ' + cuerpo;
+        continue;
+      }
       const data = await res.json();
       const raw = data?.choices?.[0]?.message?.content;
       const t = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.map((p: { text?: string }) => p?.text || '').join(' ') : '';
       const m = t.match(/{[\s\S]*}/);
-      if (!m) continue;
-      const parsed = JSON.parse(m[0]) as { conceptos?: unknown };
+      if (!m) {
+        ultimoDiagnosticoDirector = model + ' sin JSON: ' + String(t || '').slice(0, 140);
+        continue;
+      }
+      let parsed: { conceptos?: unknown } | null = null;
+      try { parsed = JSON.parse(m[0]) as { conceptos?: unknown }; } catch {
+        ultimoDiagnosticoDirector = model + ' JSON incompleto: ' + String(t || '').slice(0, 140);
+        continue;
+      }
       const lista = normalizar(parsed?.conceptos);
-      if (lista.length) return lista;
-    } catch {
-      // siguiente modelo
+      if (lista.length) { ultimoDiagnosticoDirector = ''; return lista; }
+      ultimoDiagnosticoDirector = model + ' devolvió conceptos sin escena';
+    } catch (e) {
+      ultimoDiagnosticoDirector = model + ' error: ' + (e instanceof Error ? e.message : 'desconocido');
     }
   }
   return [];
