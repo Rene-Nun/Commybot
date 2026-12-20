@@ -50,7 +50,7 @@ export type Layout = {
   zonas: {
     textos: Record<string, ZonaTexto>;
     producto: ZonaCaja;
-    marco?: { margen: number; grosor: number; radio: number; color?: string };
+    marco?: { caja?: ZonaCaja; margen?: number; grosor: number; radio: number; color?: string };
     logo: ZonaCaja;
   };
 };
@@ -72,7 +72,7 @@ export const EXPECTATIVA: Layout = {
       descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: -16, dx: -2, dy: -5, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: 'claro', fuente: 'apoyo', pide: 'Nombre del platillo o producto y porción o medida si la hay.' },
     },
     producto: { x: 9.5, y: 28, w: 81, h: 47 },
-    marco: { margen: 1.6, grosor: 0.7, radio: 4, color: 'claro' },
+    marco: { caja: { x: 31.5, y: 30, w: 40, h: 43 }, grosor: 0.7, radio: 4, color: 'claro' },
     logo: { x: 39.4, y: 82.5, w: 24, h: 11 },
   },
   contrato_foto: {
@@ -780,11 +780,16 @@ export async function renderLayout(input: {
   const mz = L.zonas.marco;
   let marco: { x: number; y: number; w: number; h: number } | null = null;
   if (mz) {
+    // El marco puede traer su propia caja (un adorno dentro de la zona del producto) o medirse
+    // alrededor de la zona con "margen".
+    const mb = mz.caja
+      ? mz.caja
+      : { x: zP.x - (mz.margen ?? 0), y: zP.y - (mz.margen ?? 0), w: zP.w + 2 * (mz.margen ?? 0), h: zP.h + 2 * (mz.margen ?? 0) };
     marco = {
-      x: ((zP.x - mz.margen) / 100) * W,
-      y: ((zP.y - mz.margen) / 100) * H,
-      w: ((zP.w + 2 * mz.margen) / 100) * W,
-      h: ((zP.h + 2 * mz.margen) / 100) * H,
+      x: (mb.x / 100) * W,
+      y: (mb.y / 100) * H,
+      w: (mb.w / 100) * W,
+      h: (mb.h / 100) * H,
     };
     ctx.save();
     ctx.strokeStyle = tokenHex(mz.color) || roles.claro;

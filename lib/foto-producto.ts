@@ -338,7 +338,8 @@ export async function componerGuia(
     const zy = (zona.y / 100) * H;
     const zw = (zona.w / 100) * W;
     const zh = (zona.h / 100) * H;
-    const kp = Math.min(zw / imgProd.width, zh / imgProd.height);
+    // 90% de la zona: deja un colchon para que la recreacion no se salga del contrato.
+    const kp = Math.min(zw / imgProd.width, zh / imgProd.height) * 0.9;
     const pw = Math.max(1, imgProd.width * kp);
     const ph = Math.max(1, imgProd.height * kp);
     const px = zx + (zw - pw) / 2;
