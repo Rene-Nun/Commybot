@@ -131,16 +131,20 @@ export async function analizarFotoProducto(o: { key: string; foto: string; angul
   };
 }
 
-export async function verificarFidelidad(o: { key: string; original: string; generada: string }): Promise<VerificacionFidelidad> {
+export async function verificarFidelidad(o: { key: string; original: string; generada: string; completa?: boolean }): Promise<VerificacionFidelidad> {
   const orig = await reducirFoto(o.original);
   const gen = await reducirFoto(o.generada);
-  const texto = [
+  const lineas = [
     'Comparas dos imágenes de un producto. La primera es la foto original que envió el dueño desde su celular. La segunda es una escena generada por IA donde el producto fue recreado.',
     'Revisa si el producto recreado conserva: (1) los mismos ingredientes o componentes, (2) la misma cantidad de piezas, (3) los mismos colores, (4) el mismo texto de empaque o etiqueta si lo hay.',
     'Ignora el fondo, la luz, el ángulo de cámara y la composición.',
-    'Devuelve SOLO JSON: {"fiel":true,"faltas":["..."],"notas":"..."}',
-    'fiel es true solo si no hay diferencias notables en esos cuatro puntos. faltas lista cada diferencia concreta; vacío si es fiel.',
-  ].join('\n');
+  ];
+  if (o.completa === false) {
+    lineas.push('La foto original está cortada o tapada: si la recreación muestra partes del producto que en la original no se ven, es una falta.');
+  }
+  lineas.push('Devuelve SOLO JSON: {"fiel":true,"faltas":["..."],"notas":"..."}');
+  lineas.push('fiel es true solo si no hay diferencias notables en esos cuatro puntos. faltas lista cada diferencia concreta; vacío si es fiel.');
+  const texto = lineas.join('\n');
   const r = await preguntar(o.key, [
     { type: 'image_url', image_url: { url: orig } },
     { type: 'image_url', image_url: { url: gen } },
@@ -181,6 +185,7 @@ export async function validarEscena(o: {
   zonasLibres: { x: number; y: number; w: number; h: number }[];
   vacia: boolean;
   producto?: string;
+  ambiente?: string;
 }): Promise<ValidacionEscena> {
   const foto = await reducirFoto(o.foto);
   const zp = o.zonaProducto;
@@ -197,12 +202,15 @@ export async function validarEscena(o: {
       'Zona de texto: del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto. Su fondo debe ser tranquilo y liso, sin objetos, comida ni letras.'
     );
   }
+  if (o.ambiente) {
+    lineas.push('Ambiente que pidió el anuncio: ' + o.ambiente + '. Los objetos y alimentos que pertenecen a ese ambiente no son ajenos.');
+  }
   lineas.push('Devuelve SOLO JSON con esta forma:');
   lineas.push('{"lienzo":true|false,"zona_producto":true|false,"zonas_texto":true|false,"ajenos":true|false,"motivo":"..."}');
   lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
   lineas.push('zona_producto: true si esa zona cumple lo que se pide arriba.');
   lineas.push('zonas_texto: true si las zonas de texto tienen fondo tranquilo y liso.');
-  lineas.push('ajenos: true si hay comida, platos o productos ajenos al anuncio y al ambiente pedido (por ejemplo otro platillo en primer plano).');
+  lineas.push('ajenos: true si hay comida, platos o productos que no son del anuncio ni del ambiente pedido (por ejemplo otro platillo en primer plano).');
   lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
   const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: lineas.join('\n') }], 220);
   const obj = r.obj || {};
