@@ -399,7 +399,7 @@ export type Reporte = {
   fuentes: { exhibicion: string; apoyo: string; par: string };
   textos: Medida[];
   marco: { x: number; y: number; w: number; h: number } | null;
-  logo: { x: number; y: number; w: number; h: number; presente: boolean };
+  logo: { x: number; y: number; w: number; h: number; presente: boolean; contraste?: number; version?: string; velo?: boolean };
   encuadre: { caja_foto: [number, number, number, number]; zona_producto: ZonaCaja } | null;
   decoracion: { tipo: string; intensidad: string; elementos: number } | null;
   fallos: string[];
@@ -620,28 +620,40 @@ export async function renderLayout(input: {
   const mctx = muestra.getContext('2d') as any;
   mctx.drawImage(canvas as any, 0, 0);
 
-  const lumFondo = (x: number, y: number, w: number, h: number): number => {
+  // Luminancias (WCAG, 0..1) de los pixeles ya renderizados dentro de una caja.
+  const lumsFondo = (x: number, y: number, w: number, h: number): number[] => {
     const x0 = Math.max(0, Math.floor(x));
     const y0 = Math.max(0, Math.floor(y));
     const x1 = Math.min(W, Math.ceil(x + w));
     const y1 = Math.min(H, Math.ceil(y + h));
-    if (x1 <= x0 || y1 <= y0) return 0;
+    if (x1 <= x0 || y1 <= y0) return [];
     const data = mctx.getImageData(x0, y0, x1 - x0, y1 - y0);
     const paso = 6;
-    let suma = 0;
-    let n = 0;
+    const out: number[] = [];
     for (let yy = 0; yy < data.height; yy += paso) {
       for (let xx = 0; xx < data.width; xx += paso) {
         const i = (yy * data.width + xx) * 4;
-        suma += 0.2126 * canalLum(data.data[i]) + 0.7152 * canalLum(data.data[i + 1]) + 0.0722 * canalLum(data.data[i + 2]);
-        n++;
+        out.push(0.2126 * canalLum(data.data[i]) + 0.7152 * canalLum(data.data[i + 1]) + 0.0722 * canalLum(data.data[i + 2]));
       }
     }
-    return n ? suma / n : 0;
+    return out;
   };
+
+  const lumMedia = (lums: number[]): number => (lums.length ? lums.reduce((a, b) => a + b, 0) / lums.length : 0);
 
   const razon = (lumTexto: number, fondo: number): number =>
     (Math.max(lumTexto, fondo) + 0.05) / (Math.min(lumTexto, fondo) + 0.05);
+
+  // Contraste contra los pixeles del fondo, no contra el promedio: se toma el lado peor para el
+  // texto (el percentil 85 si el texto es claro, el 15 si es oscuro), asi un fondo mitad claro y
+  // mitad foto ya no pasa por promedio.
+  const contrasteSobre = (lumTexto: number, lums: number[]): number => {
+    if (!lums.length) return 0;
+    const s = lums.slice().sort((p, q) => p - q);
+    const mediana = s[Math.floor(s.length / 2)];
+    const idx = lumTexto >= mediana ? Math.min(s.length - 1, Math.floor(s.length * 0.85)) : Math.max(0, Math.floor(s.length * 0.15));
+    return razon(lumTexto, s[idx]);
+  };
 
   const fallos: string[] = [];
 
@@ -814,18 +826,17 @@ export async function renderLayout(input: {
       return { x: xl, y: y0 + i * altoLinea, w: wl, h: altoLinea };
     };
 
-    // Luminancia media del fondo simulando un velo encima, sin dibujarlo todavia.
-    const lumFondoConVelo = (box: { x: number; y: number; w: number; h: number }, v: VeloGeom | null): number => {
-      if (!v) return lumFondo(box.x, box.y, box.w, box.h);
+    // Luminancias del fondo simulando un velo encima, sin dibujarlo todavia.
+    const lumsConVelo = (box: { x: number; y: number; w: number; h: number }, v: VeloGeom | null): number[] => {
+      if (!v) return lumsFondo(box.x, box.y, box.w, box.h);
       const x0b = Math.max(0, Math.floor(box.x));
       const y0b = Math.max(0, Math.floor(box.y));
       const x1b = Math.min(W, Math.ceil(box.x + box.w));
       const y1b = Math.min(H, Math.ceil(box.y + box.h));
-      if (x1b <= x0b || y1b <= y0b) return 0;
+      if (x1b <= x0b || y1b <= y0b) return [];
       const data = mctx.getImageData(x0b, y0b, x1b - x0b, y1b - y0b);
       const paso = 6;
-      let suma = 0;
-      let n = 0;
+      const out: number[] = [];
       for (let yy = 0; yy < data.height; yy += paso) {
         for (let xx = 0; xx < data.width; xx += paso) {
           const pxg = x0b + xx;
@@ -839,11 +850,10 @@ export async function renderLayout(input: {
           const r = data.data[i4] * (1 - a) + v.rgb[0] * a;
           const gg = data.data[i4 + 1] * (1 - a) + v.rgb[1] * a;
           const b = data.data[i4 + 2] * (1 - a) + v.rgb[2] * a;
-          suma += 0.2126 * canalLum(r) + 0.7152 * canalLum(gg) + 0.0722 * canalLum(b);
-          n++;
+          out.push(0.2126 * canalLum(r) + 0.7152 * canalLum(gg) + 0.0722 * canalLum(b));
         }
       }
-      return n ? suma / n : 0;
+      return out;
     };
 
     const contrasteDe = (hs: string[], v: VeloGeom | null): number => {
@@ -852,7 +862,7 @@ export async function renderLayout(input: {
       for (let i = 0; i < nL; i++) {
         const box = cajaLinea(i);
         const hex = hs[Math.min(i, hs.length - 1)] || hs[0];
-        const val = razon(luminancia(hex), lumFondoConVelo(box, v));
+        const val = contrasteSobre(luminancia(hex), lumsConVelo(box, v));
         if (val < m) m = val;
       }
       return m;
@@ -899,11 +909,11 @@ export async function renderLayout(input: {
         let reemplazadas = 0;
         for (let i = 0; i < numLineasColor; i++) {
           const box = cajaLinea(i);
-          const fondo = lumFondo(box.x, box.y, box.w, box.h);
-          const propio = razon(luminancia(hsS[i]), fondo);
+          const lums = lumsFondo(box.x, box.y, box.w, box.h);
+          const propio = contrasteSobre(luminancia(hsS[i]), lums);
           if (propio >= umbralContraste) continue;
-          const cw = razon(luminancia(blanco), fondo);
-          const cb = razon(luminancia(negro), fondo);
+          const cw = contrasteSobre(luminancia(blanco), lums);
+          const cb = contrasteSobre(luminancia(negro), lums);
           hsS[i] = cw >= cb ? blanco : negro;
           reemplazadas++;
         }
@@ -921,7 +931,7 @@ export async function renderLayout(input: {
     if (!z.color_fijo) {
       planes.push({ hs: Array.from({ length: numLineasColor }, () => blanco), origen: 'neutro', velo: null });
       planes.push({ hs: Array.from({ length: numLineasColor }, () => negro), origen: 'neutro', velo: null });
-      const tinteNeutro: [number, number, number] = lumFondo(caja.x, caja.y, caja.w, caja.h) < 0.5 ? [0, 0, 0] : [255, 255, 255];
+      const tinteNeutro: [number, number, number] = lumMedia(lumsFondo(caja.x, caja.y, caja.w, caja.h)) < 0.5 ? [0, 0, 0] : [255, 255, 255];
       const hexNeutro = tinteNeutro[0] === 0 ? blanco : negro;
       for (const alfa of [0.45, 0.62, 0.78]) {
         planes.push({ hs: Array.from({ length: numLineasColor }, () => hexNeutro), origen: 'neutro', velo: veloGeom('neutro', alfa, tinteNeutro) });
@@ -1024,7 +1034,28 @@ export async function renderLayout(input: {
     cajas.push({ id, ...caja });
   }
 
-  let logo = { x: 0, y: 0, w: 0, h: 0, presente: false };
+  const pintarVeloSuave = (c: any, v: { vx: number; vy: number; vw: number; vh: number }, rgb: [number, number, number], alfa: number) => {
+    const borde = Math.max(12, Math.min(v.vw, v.vh) * 0.3);
+    const paso = Math.max(2, Math.round(v.vw / 60));
+    c.save();
+    for (let dx = 0; dx < v.vw; dx += paso) {
+      const centro = Math.min(dx + paso / 2, v.vw - (dx + paso / 2));
+      const factor = Math.max(0, Math.min(1, centro / borde));
+      if (factor <= 0.01) continue;
+      const grad = c.createLinearGradient(0, v.vy, 0, v.vy + v.vh);
+      grad.addColorStop(0, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
+      grad.addColorStop(0.5, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (alfa * factor).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
+      c.fillStyle = grad;
+      c.fillRect(v.vx + dx, v.vy, Math.min(paso + 1, v.vw - dx), v.vh);
+    }
+    c.restore();
+  };
+
+  const logoZ: { x: number; y: number; w: number; h: number; presente: boolean; contraste?: number; version?: string; velo?: boolean } = {
+    x: 0, y: 0, w: 0, h: 0, presente: false,
+  };
+  let logo = logoZ;
   if (input.logo) {
     try {
       const lg = await loadImage(aBuffer(input.logo));
@@ -1048,8 +1079,91 @@ export async function renderLayout(input: {
           }
         }
       }
-      ctx.drawImage(lg, x, y, w, h);
-      logo = { x, y, w, h, presente: true };
+
+      // Contraste del logo medido sobre los pixeles renderizados detras de su caja.
+      const lumsLogoBox = () => lumsFondo(x, y, w, h);
+      let lumsL = lumsLogoBox();
+      let lumLogo = 0.5;
+      let cobertura = 0;
+      try {
+        const tw = Math.max(1, Math.round(w));
+        const th = Math.max(1, Math.round(h));
+        const probe = createCanvas(tw, th);
+        const pctx = probe.getContext('2d') as any;
+        pctx.drawImage(lg, 0, 0, tw, th);
+        const pd = pctx.getImageData(0, 0, tw, th).data as Uint8ClampedArray;
+        const paso = Math.max(1, Math.floor(Math.min(tw, th) / 48));
+        let suma = 0;
+        let pesos = 0;
+        for (let yy = 0; yy < th; yy += paso) {
+          for (let xx = 0; xx < tw; xx += paso) {
+            const i4 = (yy * tw + xx) * 4;
+            const alfa = pd[i4 + 3] / 255;
+            if (alfa < 0.4) continue;
+            const l = 0.2126 * canalLum(pd[i4]) + 0.7152 * canalLum(pd[i4 + 1]) + 0.0722 * canalLum(pd[i4 + 2]);
+            suma += l * alfa;
+            pesos += alfa;
+          }
+        }
+        if (pesos > 0) { lumLogo = suma / pesos; cobertura = pesos; }
+      } catch { /* sin lectura del logo: se mide como neutro */ }
+
+      let cLogo = cobertura > 0 ? contrasteSobre(lumLogo, lumsL) : umbralContraste;
+      let versionLogo = 'original';
+      let colorLogo: string | null = null;
+      let lumEf = lumLogo;
+      if (cobertura > 0 && cLogo < umbralContraste) {
+        const cands = [
+          { color: '#FFFFFF', nombre: 'recoloreado_claro' },
+          { color: '#111111', nombre: 'recoloreado_oscuro' },
+        ];
+        let mejorC = cLogo;
+        for (const o of cands) {
+          const v = contrasteSobre(luminancia(o.color), lumsL);
+          if (v > mejorC) { mejorC = v; colorLogo = o.color; versionLogo = o.nombre; lumEf = luminancia(o.color); cLogo = v; }
+        }
+      }
+      let veloLogo = false;
+      if (cobertura > 0 && cLogo < umbralContraste && lumsL.length) {
+        const rgb: [number, number, number] = lumEf >= 0.4 ? [0, 0, 0] : [255, 255, 255];
+        const lumVelo = rgb[0] === 0 ? 0 : 1;
+        let alfaElegida = 0;
+        for (const alfa of [0.45, 0.6, 0.75]) {
+          const sim = lumsL.map((l) => l * (1 - alfa) + lumVelo * alfa);
+          if (contrasteSobre(lumEf, sim) >= umbralContraste) { alfaElegida = alfa; break; }
+        }
+        if (!alfaElegida) alfaElegida = 0.75;
+        const pad = Math.max(8, Math.max(w, h) * 0.22);
+        const v = { vx: x - pad, vy: y - pad, vw: w + pad * 2, vh: h + pad * 2 };
+        pintarVeloSuave(ctx, v, rgb, alfaElegida);
+        pintarVeloSuave(mctx, v, rgb, alfaElegida);
+        veloLogo = true;
+        lumsL = lumsLogoBox();
+        cLogo = contrasteSobre(lumEf, lumsL);
+      }
+      if (colorLogo) {
+        try {
+          const tw = Math.max(1, Math.round(w));
+          const th = Math.max(1, Math.round(h));
+          const tmp = createCanvas(tw, th);
+          const tctx = tmp.getContext('2d') as any;
+          tctx.drawImage(lg, 0, 0, tw, th);
+          tctx.globalCompositeOperation = 'source-in';
+          tctx.fillStyle = colorLogo;
+          tctx.fillRect(0, 0, tw, th);
+          ctx.drawImage(tmp as any, x, y, w, h);
+        } catch {
+          ctx.drawImage(lg, x, y, w, h);
+        }
+      } else {
+        ctx.drawImage(lg, x, y, w, h);
+      }
+      if (cobertura > 0 && cLogo < umbralContraste) fallos.push('contraste logo: ' + cLogo.toFixed(2));
+      logoZ.x = x; logoZ.y = y; logoZ.w = w; logoZ.h = h; logoZ.presente = true;
+      logoZ.contraste = Math.round(cLogo * 100) / 100;
+      logoZ.version = versionLogo;
+      logoZ.velo = veloLogo;
+      logo = logoZ;
     } catch {
       fallos.push('logo: no se pudo leer');
     }
