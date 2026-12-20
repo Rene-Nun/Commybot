@@ -145,18 +145,32 @@ export async function recortarContorno(dataUrl: string): Promise<ResultadoContor
       }
     }
     const grupos = Array.from(bins.values()).sort((a, b2) => b2.c - a.c);
-    const protos: [number, number, number][] = [];
+    // Cada prototipo guarda su luminancia y su croma (r-L, g-L, b-L): la luz de una mesa cambia el
+    // brillo del fondo pero conserva el croma, asi el crecimiento aguanta el degradado de luz sin
+    // comerse el producto, que tiene otro croma.
+    const protos: { L: number; cr: number; cg: number; cb: number }[] = [];
     let acum = 0;
     for (const g of grupos) {
-      protos.push([g.r / g.c, g.g / g.c, g.b / g.c]);
+      const r = g.r / g.c;
+      const g2 = g.g / g.c;
+      const b = g.b / g.c;
+      const L = 0.2126 * r + 0.7152 * g2 + 0.0722 * b;
+      protos.push({ L, cr: r - L, cg: g2 - L, cb: b - L });
       acum += g.c;
       if (acum >= total * 0.7 || protos.length >= 6) break;
     }
-    const TOL = 36;
+    const TOL_L = 54;
+    const TOL_C = 22;
     const esFondo = (i4: number): boolean => {
       const r = d[i4], g = d[i4 + 1], b = d[i4 + 2];
+      const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const cr = r - L, cg = g - L, cb = b - L;
       for (const p of protos) {
-        if (Math.abs(r - p[0]) <= TOL && Math.abs(g - p[1]) <= TOL && Math.abs(b - p[2]) <= TOL) return true;
+        if (Math.abs(L - p.L) > TOL_L) continue;
+        if (Math.abs(cr - p.cr) > TOL_C) continue;
+        if (Math.abs(cg - p.cg) > TOL_C) continue;
+        if (Math.abs(cb - p.cb) > TOL_C) continue;
+        return true;
       }
       return false;
     };

@@ -162,7 +162,7 @@ export const AROMA_03: Layout = {
   zonas: {
     textos: {
       frase_gancho: { x: 12, y: 7.3, w: 76.3, h: 11.7, rol: 'dominante', tamano: 6, min: 3.5, alineacion: 'centro', peso: 700, fuente: 'exhibicion', color: 'claro', colores_linea: ['claro', 'acento'], max_lineas: 2, max_caracteres: 44, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Frase de dos lineas que pinta el antojo o la escena; la segunda linea es la mas fuerte.' },
-      descripcion: { x: 22.1, y: 82.8, w: 15.3, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, fuente: 'apoyo', color: 'claro', color_fijo: true, max_lineas: 3, max_caracteres: 36, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
+      descripcion: { x: 4.5, y: 82.8, w: 19, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, fuente: 'apoyo', color: 'claro', max_lineas: 3, max_caracteres: 36, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
       legales: { x: 21.3, y: 94.1, w: 57.5, h: 3.4, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, fuente: 'apoyo', color: 'oscuro', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promocion; vacio si no hay datos.' },
     },
     producto: { x: 28.1, y: 67, w: 43.2, h: 19.4 },
@@ -171,8 +171,12 @@ export const AROMA_03: Layout = {
   contraste_minimo: 4.5,
   prueba: { paleta: ['#E8B33A', '#FFFFFF', '#2B1B12'], fuentes: { exhibicion: 'playfair-display', apoyo: 'inter' } },
   contrato_foto: {
-    zonas_libres: [{ x: 0, y: 0, w: 100, h: 47.6 }],
-    nota: 'El producto vive en la franja inferior central con su decoracion alrededor; la banda de arriba queda libre para el titular.',
+    zonas_libres: [
+      { x: 6, y: 4, w: 88, h: 19 },
+      { x: 3, y: 80.5, w: 23, h: 10 },
+      { x: 76, y: 80.5, w: 22, h: 15.5 },
+    ],
+    nota: 'El producto vive en la franja inferior central; la banda del titular (arriba), la de la descripcion (abajo a la izquierda) y la del logo (abajo a la derecha) quedan lisas y despejadas.',
   },
   choque_logo: { zona: 'legales', accion: 'subir_logo' },
   variantes: [
@@ -330,6 +334,115 @@ function cubrir(ctx: any, img: any, W: number, H: number): void {
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
 }
 
+function razonLum(lumTexto: number, fondo: number): number {
+  return (Math.max(lumTexto, fondo) + 0.05) / (Math.min(lumTexto, fondo) + 0.05);
+}
+
+// Contraste contra los pixeles del fondo (no contra el promedio): el percentil 85 si el texto es
+// claro y el 15 si es oscuro. La usan renderLayout y medirLegibilidadEscena.
+function contrasteSobreLum(lumTexto: number, lums: number[]): number {
+  if (!lums.length) return 0;
+  const s = lums.slice().sort((p, q) => p - q);
+  const mediana = s[Math.floor(s.length / 2)];
+  const idx = lumTexto >= mediana ? Math.min(s.length - 1, Math.floor(s.length * 0.85)) : Math.max(0, Math.floor(s.length * 0.15));
+  return razonLum(lumTexto, s[idx]);
+}
+
+// WCAG AA: 3:1 para texto grande (24 px, o 18.7 px en negrita o mas) y 4.5:1 para texto normal.
+// Un logo es una marca grafica: 3:1.
+export const UMBRAL_LOGO = 3;
+
+export function esTextoGrande(px: number, peso: number): boolean {
+  return px >= 24 || (px >= 18.66 && peso >= 700);
+}
+
+export function umbralTexto(px: number, peso: number, minimo: number): number {
+  return esTextoGrande(px, peso) ? Math.min(minimo, 3) : minimo;
+}
+
+function r2n(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+export type MedidaLegibilidadZona = {
+  id: string;
+  tipo: 'texto' | 'logo';
+  caja: { x: number; y: number; w: number; h: number };
+  contraste_blanco: number;
+  contraste_negro: number;
+  mejor: number;
+  color: 'claro' | 'oscuro';
+  umbral: number;
+  ok: boolean;
+};
+
+export type MedicionEscena = { ok: boolean; zonas: MedidaLegibilidadZona[]; fallos: string[] };
+
+// Mide sobre la imagen que se va a usar de fondo si cada zona de texto y la del logo admiten un
+// color legible (blanco o negro) SIN velo. Usa la caja declarada de cada zona y la misma cuenta
+// de percentiles que renderLayout, en el mismo lienzo (la imagen se cubre igual que al componer).
+export async function medirLegibilidadEscena(fondo: string, layout: Layout, opciones?: { logo?: boolean }): Promise<MedicionEscena> {
+  const zonas: MedidaLegibilidadZona[] = [];
+  const fallos: string[] = [];
+  try {
+    const L = layout;
+    const W = L.lienzo.ancho;
+    const H = L.lienzo.alto;
+    const base = L.contraste_minimo ?? 4.5;
+    const img = await loadImage(aBuffer(fondo));
+    const c = createCanvas(W, H);
+    const ctx = c.getContext('2d') as any;
+    cubrir(ctx, img, W, H);
+    const datos = ctx.getImageData(0, 0, W, H).data as Uint8ClampedArray;
+    const muestrear = (bx: number, by: number, bw: number, bh: number): number[] => {
+      const x0 = Math.max(0, Math.floor(bx));
+      const y0 = Math.max(0, Math.floor(by));
+      const x1 = Math.min(W, Math.ceil(bx + bw));
+      const y1 = Math.min(H, Math.ceil(by + bh));
+      const out: number[] = [];
+      if (x1 <= x0 || y1 <= y0) return out;
+      for (let y = y0; y < y1; y += 6) {
+        for (let x = x0; x < x1; x += 6) {
+          const i = (y * W + x) * 4;
+          out.push(0.2126 * canalLum(datos[i]) + 0.7152 * canalLum(datos[i + 1]) + 0.0722 * canalLum(datos[i + 2]));
+        }
+      }
+      return out;
+    };
+    const medir = (id: string, tipo: 'texto' | 'logo', caja: { x: number; y: number; w: number; h: number }, umbral: number) => {
+      const lums = muestrear(caja.x, caja.y, caja.w, caja.h);
+      if (!lums.length) return;
+      const b = contrasteSobreLum(luminancia('#FFFFFF'), lums);
+      const n = contrasteSobreLum(luminancia('#111111'), lums);
+      const mejor = Math.max(b, n);
+      const ok = mejor >= umbral;
+      zonas.push({ id, tipo, caja, contraste_blanco: r2n(b), contraste_negro: r2n(n), mejor: r2n(mejor), color: b >= n ? 'claro' : 'oscuro', umbral, ok });
+      if (!ok) fallos.push(id + ': contraste ' + r2n(mejor) + ' (blanco ' + r2n(b) + ', negro ' + r2n(n) + '), minimo ' + umbral);
+    };
+    for (const id of Object.keys(L.zonas.textos)) {
+      const z = L.zonas.textos[id];
+      if (z.opcional) continue;
+      if (typeof z.x !== 'number' || typeof z.y !== 'number') continue;
+      const x = (z.x / 100) * W;
+      const y = (z.y / 100) * H;
+      const w = (z.w / 100) * W;
+      const px = (z.tamano / 100) * W;
+      const pxMin = ((z.min ?? z.tamano * 0.6) / 100) * W;
+      const h = typeof z.h === 'number' ? (z.h / 100) * H : Math.min(H - y, px * 1.05 * Math.max(1, z.max_lineas ?? 2));
+      const peso = z.peso || (z.rol === 'dominante' ? 900 : z.rol === 'secundaria' ? 600 : 500);
+      medir(id, 'texto', { x, y, w, h }, umbralTexto(pxMin, peso, base));
+    }
+    if (!opciones || opciones.logo !== false) {
+      const zL = L.zonas.logo;
+      medir('logo', 'logo', { x: (zL.x / 100) * W, y: (zL.y / 100) * H, w: (zL.w / 100) * W, h: (zL.h / 100) * H }, UMBRAL_LOGO);
+    }
+    return { ok: fallos.length === 0, zonas, fallos };
+  } catch {
+    return { ok: false, zonas, fallos: ['no se pudo medir la escena'] };
+  }
+}
+
+
 function rectRedondo(ctx: any, x: number, y: number, w: number, h: number, r: number): void {
   const rad = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
@@ -385,6 +498,7 @@ export type Medida = {
   familia: string;
   caja: { x: number; y: number; w: number; h: number };
   contraste: number;
+  umbral: number;
   color: string;
   color_rol: string;
   color_origen: string;
@@ -399,7 +513,7 @@ export type Reporte = {
   fuentes: { exhibicion: string; apoyo: string; par: string };
   textos: Medida[];
   marco: { x: number; y: number; w: number; h: number } | null;
-  logo: { x: number; y: number; w: number; h: number; presente: boolean; contraste?: number; version?: string; velo?: boolean };
+  logo: { x: number; y: number; w: number; h: number; presente: boolean; contraste?: number; umbral?: number; version?: string; velo?: boolean };
   encuadre: { caja_foto: [number, number, number, number]; zona_producto: ZonaCaja } | null;
   decoracion: { tipo: string; intensidad: string; elementos: number } | null;
   fallos: string[];
@@ -696,9 +810,6 @@ export async function renderLayout(input: {
 
   const lumMedia = (lums: number[]): number => (lums.length ? lums.reduce((a, b) => a + b, 0) / lums.length : 0);
 
-  const razon = (lumTexto: number, fondo: number): number =>
-    (Math.max(lumTexto, fondo) + 0.05) / (Math.min(lumTexto, fondo) + 0.05);
-
   // Contraste contra los pixeles del fondo, no contra el promedio: se toma el lado peor para el
   // texto (el percentil 85 si el texto es claro, el 15 si es oscuro), asi un fondo mitad claro y
   // mitad foto ya no pasa por promedio.
@@ -744,13 +855,7 @@ export async function renderLayout(input: {
     c.restore();
   };
 
-  const contrasteSobre = (lumTexto: number, lums: number[]): number => {
-    if (!lums.length) return 0;
-    const s = lums.slice().sort((p, q) => p - q);
-    const mediana = s[Math.floor(s.length / 2)];
-    const idx = lumTexto >= mediana ? Math.min(s.length - 1, Math.floor(s.length * 0.85)) : Math.max(0, Math.floor(s.length * 0.15));
-    return razon(lumTexto, s[idx]);
-  };
+  const contrasteSobre = contrasteSobreLum;
 
   const fallos: string[] = [];
 
@@ -787,7 +892,8 @@ export async function renderLayout(input: {
       }
     : null;
 
-  const umbralContraste = L.contraste_minimo ?? 4.5;
+  const umbralBase = L.contraste_minimo ?? 4.5;
+  const umbralLogo = UMBRAL_LOGO;
   const medidas: Medida[] = [];
   const cajas: { id: string; x: number; y: number; w: number; h: number }[] = [];
 
@@ -902,6 +1008,9 @@ export async function renderLayout(input: {
     } else {
       caja = { x: xBloque, y: y0, w: wTxt, h: altoTxt };
     }
+
+    // Umbral segun el tamano final del texto (WCAG AA: 3:1 en texto grande, 4.5:1 en normal).
+    const umbralContraste = umbralTexto(px, peso, umbralBase);
 
     // ---- Color: roles resueltos con la paleta y verificados contra la foto.
     const tokenLinea = (i: number): string => {
@@ -1112,7 +1221,7 @@ export async function renderLayout(input: {
 
     if (contraste < umbralContraste) fallos.push('contraste ' + id + ': ' + contraste.toFixed(2));
 
-    medidas.push({ id, rol: z.rol, px: Math.round(px), px_original: Math.round(pxOriginal), lineas: lineas.length, familia: slug, caja, contraste: Math.round(contraste * 100) / 100, color: elegido.length > 1 ? elegido.join(' / ') : elegido[0], color_rol: z.color || 'claro', color_origen: origenColor, velo: usoVelo });
+    medidas.push({ id, rol: z.rol, px: Math.round(px), px_original: Math.round(pxOriginal), lineas: lineas.length, familia: slug, caja, contraste: Math.round(contraste * 100) / 100, umbral: Math.round(umbralContraste * 100) / 100, color: elegido.length > 1 ? elegido.join(' / ') : elegido[0], color_rol: z.color || 'claro', color_origen: origenColor, velo: usoVelo });
     cajas.push({ id, ...caja });
   }
 
@@ -1121,7 +1230,7 @@ export async function renderLayout(input: {
     pintarVelo(c, v, rgb, 0, alfa, 0, borde);
   };
 
-  const logoZ: { x: number; y: number; w: number; h: number; presente: boolean; contraste?: number; version?: string; velo?: boolean } = {
+  const logoZ: { x: number; y: number; w: number; h: number; presente: boolean; contraste?: number; umbral?: number; version?: string; velo?: boolean } = {
     x: 0, y: 0, w: 0, h: 0, presente: false,
   };
   let logo = logoZ;
@@ -1177,11 +1286,11 @@ export async function renderLayout(input: {
         if (pesos > 0) { lumLogo = suma / pesos; cobertura = pesos; }
       } catch { /* sin lectura del logo: se mide como neutro */ }
 
-      let cLogo = cobertura > 0 ? contrasteSobre(lumLogo, lumsL) : umbralContraste;
+      let cLogo = cobertura > 0 ? contrasteSobre(lumLogo, lumsL) : umbralLogo;
       let versionLogo = 'original';
       let colorLogo: string | null = null;
       let lumEf = lumLogo;
-      if (cobertura > 0 && cLogo < umbralContraste) {
+      if (cobertura > 0 && cLogo < umbralLogo) {
         const cands = [
           { color: '#FFFFFF', nombre: 'recoloreado_claro' },
           { color: '#111111', nombre: 'recoloreado_oscuro' },
@@ -1193,13 +1302,13 @@ export async function renderLayout(input: {
         }
       }
       let veloLogo = false;
-      if (cobertura > 0 && cLogo < umbralContraste && lumsL.length) {
+      if (cobertura > 0 && cLogo < umbralLogo && lumsL.length) {
         const rgb: [number, number, number] = lumEf >= 0.4 ? [0, 0, 0] : [255, 255, 255];
         const lumVelo = rgb[0] === 0 ? 0 : 1;
         let alfaElegida = 0;
         for (const alfa of [0.45, 0.6, 0.75]) {
           const sim = lumsL.map((l) => l * (1 - alfa) + lumVelo * alfa);
-          if (contrasteSobre(lumEf, sim) >= umbralContraste) { alfaElegida = alfa; break; }
+          if (contrasteSobre(lumEf, sim) >= umbralLogo) { alfaElegida = alfa; break; }
         }
         if (!alfaElegida) alfaElegida = 0.75;
         const pad = Math.max(8, Math.max(w, h) * 0.22);
@@ -1227,9 +1336,10 @@ export async function renderLayout(input: {
       } else {
         ctx.drawImage(lg, x, y, w, h);
       }
-      if (cobertura > 0 && cLogo < umbralContraste) fallos.push('contraste logo: ' + cLogo.toFixed(2));
+      if (cobertura > 0 && cLogo < umbralLogo) fallos.push('contraste logo: ' + cLogo.toFixed(2));
       logoZ.x = x; logoZ.y = y; logoZ.w = w; logoZ.h = h; logoZ.presente = true;
       logoZ.contraste = Math.round(cLogo * 100) / 100;
+      logoZ.umbral = umbralLogo;
       logoZ.version = versionLogo;
       logoZ.velo = veloLogo;
       logo = logoZ;

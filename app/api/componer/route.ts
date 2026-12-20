@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
+import { LAYOUTS, renderLayout, anguloCompatible, medirLegibilidadEscena, type Layout, type ZonaCaja, type MedicionEscena } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, validarEscena, reboxProducto, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
 import { recortarYMejorar, cajaEnRecorte, recortarContorno } from '@/lib/foto-producto';
@@ -152,7 +152,7 @@ function contratoFondo(L: Layout): string {
   f.push('El fondo se ve detrás de un layout con estas zonas (porcentajes del ancho y alto de una foto cuadrada).');
   f.push('Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie continua y despejada donde se posa el producto.');
   for (const z of libres) {
-    f.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto queda la banda tranquila y despejada del titular.');
+    f.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto queda una zona tranquila y despejada para el texto o el logo del layout.');
   }
   f.push('Los objetos del ambiente se acomodan alrededor de esas zonas, en los bordes y las esquinas, y guardan proporción con el producto real que ocupará esa superficie (por ejemplo, el tamaño de un plato servido).');
   return f.join(' ');
@@ -179,14 +179,15 @@ function promptEscenaDe(b: Base, motivo?: string): string {
   return frases.join(' ');
 }
 
-function promptRecrearDe(b: Base, descripcion: string, faltas?: string[]): string {
+function promptRecrearDe(b: Base, descripcion: string, faltas?: string[], motivoEscena?: string): string {
   return promptConContrato({
     ...b,
     producto:
       'Recrea el producto de la foto de referencia con calidad profesional y un ángulo de cámara perfecto: ' +
       (descripcion || 'el producto de la referencia') +
       '. Conserva el mismo número de piezas, los mismos colores y, si hay empaque, el mismo texto de la etiqueta.' +
-      (faltas && faltas.length ? ' Corrige respecto a la referencia: ' + faltas.join('; ') + '.' : ''),
+      (faltas && faltas.length ? ' Corrige respecto a la referencia: ' + faltas.join('; ') + '.' : '') +
+      (motivoEscena ? ' Ajusta la escena respecto del intento anterior: ' + motivoEscena + '.' : ''),
   });
 }
 
@@ -197,15 +198,18 @@ async function generarImg(prompt: string, foto: string | null, conteo: Conteo): 
   return 'data:image/png;base64,' + g.b64;
 }
 
+type RevisionEscena = { ok: boolean; sem: boolean; val: ValidacionEscena | null; motivo: string; motivoPrompt: string; medicion: MedicionEscena };
+
 async function validarEscenaContrato(
   foto: string,
   L: Layout,
   vacia: boolean,
   producto: string | undefined,
   ambiente: string,
+  conLogo: boolean,
   tiempos: Record<string, number>,
   conteo: Conteo
-): Promise<{ ok: boolean; val: ValidacionEscena | null; motivo: string }> {
+): Promise<RevisionEscena> {
   const t = Date.now();
   const v = await validarEscena({
     key: DASHSCOPE_API_KEY,
@@ -218,34 +222,51 @@ async function validarEscenaContrato(
   });
   tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - t);
   if (v.ok) contarUsoVL(conteo, v.uso);
-  const bien = v.ok && v.lienzo && v.zona_producto && v.zonas_texto && !v.ajenos && v.escala;
-  if (v.ok && !bien) {
+  const tm = Date.now();
+  const med = await medirLegibilidadEscena(foto, L, { logo: conLogo });
+  tiempos.medicion_ms = (tiempos.medicion_ms || 0) + (Date.now() - tm);
+  // La vision decide la estructura (una sola toma, producto en su zona). Si las zonas de texto
+  // admiten un color legible sin velo lo mide el motor sobre los pixeles de la escena.
+  const sem = v.ok && v.lienzo && v.zona_producto;
+  const ok = sem && med.ok;
+  if (v.ok && !ok) {
     const partes: string[] = [];
     if (!v.lienzo) partes.push('no llena el cuadro');
-    if (!v.zona_producto) partes.push('zona del producto');
-    if (!v.zonas_texto) partes.push('zonas de texto');
-    if (v.ajenos) partes.push('productos ajenos');
-    if (!v.escala) partes.push('escala y perspectiva');
-    v.motivo = (v.motivo ? v.motivo + ' ' : '') + '(' + partes.join(', ') + ')';
+    if (!v.zona_producto) partes.push(vacia ? 'zona del producto no despejada' : 'producto fuera de su zona');
+    for (const f2 of med.fallos) partes.push(f2);
+    v.motivo = ((v.motivo ? v.motivo + ' ' : '') + '(' + partes.join('; ') + ')').slice(0, 300);
   }
-  return { ok: bien, val: v.ok ? v : null, motivo: bien ? '' : v.motivo || 'sin respuesta de la revisión' };
+  const motivo = ok ? '' : (v.ok ? v.motivo || 'sin motivo' : 'sin respuesta de la revisión');
+  let motivoPrompt = '';
+  if (!ok) {
+    const mp: string[] = [];
+    if (v.ok && v.motivo) mp.push(v.motivo);
+    if (!med.ok) mp.push('las zonas de texto y logo tienen que quedar lisas y despejadas, de un solo tono');
+    if (!v.ok) mp.push('no se pudo revisar la escena');
+    motivoPrompt = mp.join('; ').slice(0, 300);
+  }
+  return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, medicion: med };
 }
 
 // Genera la escena de fondo y la valida contra el contrato del layout; si falla, regenera una
-// vez. Si vuelve a fallar devuelve la respuesta de error: nunca se compone una escena invalida.
-async function generarEscenaValidada(base: Base, L: Layout, tiempos: Record<string, number>, conteo: Conteo, t0: number) {
+// vez. Si dos veces falla la estructura (cuadro partido o zona del producto ocupada) no se
+// compone; si solo queda el fondo de los textos irregular, se compone y el motor da legibilidad.
+async function generarEscenaValidada(base: Base, L: Layout, conLogo: boolean, tiempos: Record<string, number>, conteo: Conteo, t0: number) {
   const te = Date.now();
   const validaciones: (ValidacionEscena | null)[] = [];
+  const mediciones: MedicionEscena[] = [];
   let fondo = await generarImg(promptEscenaDe(base), null, conteo);
-  let sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, tiempos, conteo);
+  let sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, conLogo, tiempos, conteo);
   validaciones.push(sv.val);
+  mediciones.push(sv.medicion);
   if (!sv.ok) {
-    fondo = await generarImg(promptEscenaDe(base, sv.motivo), null, conteo);
-    sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, tiempos, conteo);
+    fondo = await generarImg(promptEscenaDe(base, sv.motivoPrompt || sv.motivo), null, conteo);
+    sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, conLogo, tiempos, conteo);
     validaciones.push(sv.val);
+    mediciones.push(sv.medicion);
   }
   tiempos.escena_ms = Date.now() - te;
-  if (!sv.ok) {
+  if (!sv.ok && !sv.sem) {
     tiempos.total_ms = Date.now() - t0;
     return {
       error: NextResponse.json(
@@ -253,6 +274,7 @@ async function generarEscenaValidada(base: Base, L: Layout, tiempos: Record<stri
           error: 'La escena generada no cumplió el contrato del layout dos veces (' + sv.motivo + '). No se compuso la pieza.',
           fase: 'escena_invalida',
           validaciones,
+          mediciones,
           tiempos,
           costo: costoDe(conteo),
         },
@@ -260,7 +282,7 @@ async function generarEscenaValidada(base: Base, L: Layout, tiempos: Record<stri
       ),
     };
   }
-  return { fondo, validaciones };
+  return { fondo, validaciones, medicion: sv.medicion };
 }
 
 function origenDe(req: Request): string {
@@ -358,7 +380,11 @@ async function fasePreparar(req: Request, body: any) {
   const referencia = await recortarYMejorar(foto, null);
   // El contorno se mide sobre la foto completa: sus pixeles dan la caja real del producto, sin
   // depender de la caja que devolvio la vision.
-  const contornoFull = await recortarContorno(referencia);
+  let contornoFull = await recortarContorno(referencia);
+  if (contornoFull.ok && contornoFull.caja && contornoFull.caja[2] >= 92 && contornoFull.caja[3] >= 92) {
+    // El contorno no separo nada: dejo como "producto" casi todo el cuadro. No sirve para recortar.
+    contornoFull = { foto: referencia, ok: false, cobertura: contornoFull.cobertura, motivo: 'contorno_no_separa' };
+  }
   const cajaContorno = contornoFull.ok && contornoFull.caja ? contornoFull.caja : null;
   if (cajaContorno && analisis.completo === true && !cajaCortada(cajaContorno)) {
     // El producto cabe entero en el cuadro segun sus pixeles: la caja de la vision estaba corta.
@@ -387,7 +413,8 @@ async function fasePreparar(req: Request, body: any) {
   if (contornoFull.ok) {
     // El recorte por contorno sale de la foto completa y su caja se mide en esos mismos pixeles.
     cajaMejorada = cajaContorno;
-  } else {
+  } else if (analisis.caja && !cajaCortada(analisis.caja)) {
+    // Solo se intenta el contorno sobre el recorte cuando la caja de la vision no toca el marco.
     contorno = await recortarContorno(mejorada);
     cajaMejorada = cajaEnRecorte(analisis.caja);
   }
@@ -417,7 +444,7 @@ async function fasePreparar(req: Request, body: any) {
     motivo_clasificacion: motivoClas,
     foto_mejorada: mejorada,
     foto_referencia: referencia,
-    foto_contorno: contorno.foto,
+    foto_contorno: contorno.ok ? contorno.foto : '',
     contorno: { ok: contorno.ok, cobertura: contorno.cobertura, caja: contorno.ok && contorno.caja ? contorno.caja : null, motivo: contorno.motivo || '' },
     caja_mejorada: cajaMejorada,
     escena,
@@ -462,32 +489,28 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
   return { pieza, L, base, fotoReferencia, analisis, fotoMejorada, fotoContorno, fotoCaja, contornoOk, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
 }
 
-// Fase 2: si la foto es compatible, se genera la escena del layout (sin producto) y el motor
-// encaja la foto real en la zona; si no, primer intento de recreacion con verificacion de fidelidad.
+// Fase 2: la recreacion con IA es la via principal. Se genera la escena con el producto
+// recreado a partir de la foto de referencia, se verifica la fidelidad y se revisa el contrato.
 async function faseGenerar(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, analisis, fotoMejorada, fotoReferencia, fotoContorno, fotoCaja, tiempos, conteo, t0 } = ctx;
-
-  if (body.compatible === true && fotoCaja) {
-    const g = await generarEscenaValidada(base, L, tiempos, conteo, t0);
-    if ('error' in g) return g.error;
-    return componer(body, L, pieza, fotoContorno, { ruta: 'foto_en_escena', intentos: 0, verificacion: null, fotoCaja, fondo: g.fondo }, tiempos, conteo, t0);
-  }
+  const { pieza, L, base, analisis, fotoReferencia, tiempos, conteo, t0 } = ctx;
+  const conLogo = typeof body.logo === 'string' && body.logo.length > 0;
+  const desc = String(analisis.descripcion || '');
 
   const t = Date.now();
-  const candidata = await generarImg(promptRecrearDe(base, String(analisis.descripcion || '')), fotoReferencia, conteo);
+  const candidata = await generarImg(promptRecrearDe(base, desc), fotoReferencia, conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
   const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
-  let valEscena: { ok: boolean; val: ValidacionEscena | null; motivo: string } | null = null;
+  let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
-    valEscena = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
+    valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, conLogo, tiempos, conteo);
     if (valEscena.ok) {
-      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null }, tiempos, conteo, t0);
+      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, medicion: valEscena.medicion }, tiempos, conteo, t0);
     }
   }
   tiempos.total_ms = Date.now() - t0;
@@ -495,40 +518,44 @@ async function faseGenerar(body: any) {
     fase: 'reintento',
     intentos: 1,
     verificacion: v,
-    validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, revisado: valEscena.val } : null,
+    validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
+    medicion_escena: valEscena ? valEscena.medicion : null,
     tiempos,
     costo: costoDe(conteo),
   });
 }
 
-// Fase 3: segundo y ultimo intento de recreacion. Si vuelve a fallar la fidelidad, la recreada
-// nunca se compone: o se usa la original mejorada (via fase respaldo) o se pide otra foto.
+// Fase 3: segundo y ultimo intento de recreacion; recibe el motivo de la revision anterior.
+// Si la recreacion es fiel y la escena es una sola toma con el producto en su zona, se compone.
 async function faseRecrear(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
   const { pieza, L, base, analisis, fotoReferencia, tiempos, conteo, t0 } = ctx;
+  const conLogo = typeof body.logo === 'string' && body.logo.length > 0;
+  const desc = String(analisis.descripcion || '');
   const faltas = Array.isArray(body.faltas) ? body.faltas.map(String).filter(Boolean).slice(0, 6) : [];
+  const motivoEscena = typeof body.motivo_escena === 'string' ? body.motivo_escena.trim().slice(0, 300) : '';
   const previos = body.intentos_previos === undefined ? 1 : Math.max(0, Number(body.intentos_previos) || 0);
   const intentosHechos = previos + 1;
 
   const t = Date.now();
-  const candidata = await generarImg(promptRecrearDe(base, String(analisis.descripcion || ''), faltas), fotoReferencia, conteo);
+  const candidata = await generarImg(promptRecrearDe(base, desc, faltas, motivoEscena), fotoReferencia, conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
   const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
-  let valEscena: { ok: boolean; val: ValidacionEscena | null; motivo: string } | null = null;
+  let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
-    valEscena = await validarEscenaContrato(candidata, L, false, String(analisis.descripcion || ''), base.escena, tiempos, conteo);
-    if (valEscena.ok) {
-      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null }, tiempos, conteo, t0);
+    valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, conLogo, tiempos, conteo);
+    if (valEscena.sem) {
+      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, medicion: valEscena.medicion }, tiempos, conteo, t0);
     }
   }
   tiempos.total_ms = Date.now() - t0;
   const completo = body.analisis && body.analisis.completo === true;
-  const falloEscena = !!(v.ok && v.fiel && valEscena && !valEscena.ok);
+  const falloEscena = !!(v.ok && v.fiel && valEscena && !valEscena.sem);
   const motivoFallo = falloEscena ? 'La recreación fue fiel pero no cumplió el contrato de escena' : 'La recreación del producto no pasó la verificación de fidelidad';
   if (!completo) {
     return NextResponse.json(
@@ -538,7 +565,8 @@ async function faseRecrear(body: any) {
         requiere_otra_foto: true,
         intentos: intentosHechos,
         verificacion: v,
-        validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, revisado: valEscena.val } : null,
+        validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
+        medicion_escena: valEscena ? valEscena.medicion : null,
         tiempos,
         costo: costoDe(conteo),
       },
@@ -550,18 +578,21 @@ async function faseRecrear(body: any) {
     requiere_otra_foto: false,
     intentos: intentosHechos,
     verificacion: v,
-    validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, revisado: valEscena.val } : null,
+    validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
+    medicion_escena: valEscena ? valEscena.medicion : null,
     tiempos,
     costo: costoDe(conteo),
   });
 }
 
-// Fase 4 (solo tras doble fallo de fidelidad y original completa): genera una escena nueva y
-// compone con la foto real mejorada. El producto es fiel por construccion.
+// Fase 4 (ultimo recurso, solo tras doble fallo de la recreacion y con foto completa): genera una
+// escena nueva validada y compone con el recorte real de la foto. Sin contorno confiable no se
+// pega nada: se pide otra foto.
 async function faseRespaldo(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, fotoMejorada, fotoContorno, fotoCaja, contornoOk, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, fotoContorno, fotoCaja, contornoOk, tiempos, conteo, t0 } = ctx;
+  const conLogo = typeof body.logo === 'string' && body.logo.length > 0;
   const verificacion = body.verificacion && typeof body.verificacion === 'object' ? (body.verificacion as VerificacionFidelidad) : null;
   const intentos = Math.max(1, Number(body.intentos_previos) || 1);
   if (!contornoOk || !fotoCaja) {
@@ -579,7 +610,7 @@ async function faseRespaldo(body: any) {
       { status: 422 }
     );
   }
-  const g = await generarEscenaValidada(base, L, tiempos, conteo, t0);
+  const g = await generarEscenaValidada(base, L, conLogo, tiempos, conteo, t0);
   if ('error' in g) return g.error;
   return componer(body, L, pieza, fotoContorno, {
     ruta: 'original_mejorada_tras_fallo',
@@ -587,6 +618,7 @@ async function faseRespaldo(body: any) {
     verificacion,
     fotoCaja,
     fondo: g.fondo,
+    medicion: g.medicion,
     aviso: verificacion && verificacion.fiel === true
       ? 'La recreación fue fiel pero no cumplió el contrato de escena; se compuso tu foto original mejorada sobre una escena nueva.'
       : 'La recreación no pasó la verificación de fidelidad; se compuso tu foto original mejorada sobre una escena nueva.',
@@ -598,7 +630,7 @@ async function componer(
   L: Layout,
   pieza: any,
   escenaFinal: string,
-  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null },
+  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null; medicion?: MedicionEscena | null },
   tiempos: Record<string, number>,
   conteo: Conteo,
   t0: number
@@ -631,6 +663,7 @@ async function componer(
     modelo_imagen: MODELO_IMAGEN,
     ...(body.sin_imagen ? {} : { image: 'data:image/png;base64,' + out.png.toString('base64') }),
     ...(body.ver_escena ? { escena: extra.fondo || escenaFinal } : {}),
+    ...(extra.medicion ? { medicion_escena: extra.medicion } : {}),
     reporte: out.reporte,
     tiempos,
     costo: costoDe(conteo),
