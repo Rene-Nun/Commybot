@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, validarEscena, reboxProducto, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg } from '@/lib/foto-producto';
+import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia } from '@/lib/foto-producto';
 import { conceptos, ultimoDiagnosticoDirector } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -175,15 +175,15 @@ function promptRecrearDe(b: Base, descripcion: string, faltas?: string[], motivo
   const libres = (b.L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(b.L, z));
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
-  frases.push('Imagen 1 es la foto de referencia del producto. Imagen 2 es la escena del anuncio con la zona del producto despejada.');
+  frases.push('Imagen 1 es la foto de referencia del producto. Imagen 2 es la escena del anuncio con la zona del producto despejada. Imagen 3 es la guía de composición: la misma escena de Imagen 2 con el producto ya colocado en su lugar y a su tamaño final.');
   frases.push('La imagen de salida conserva el encuadre, el ambiente y la luz de Imagen 2; de Imagen 1 solo toma el producto.');
   frases.push('Ambiente: ' + b.fondo + '.');
   frases.push(
-    'Toma el producto de Imagen 1 y colócalo en la escena de Imagen 2, recreado con calidad profesional y el ángulo de cámara de la escena: ' +
+    'Recrea el producto de Imagen 1 dentro de la escena de Imagen 2 en el mismo lugar y con el mismo tamaño que ocupa en Imagen 3, integrado a la mesa con su sombra de contacto y con el ángulo de cámara de la escena: ' +
       (descripcion || 'el producto de la referencia') +
       '. Conserva el mismo número de piezas, los mismos colores y, si hay empaque, el mismo texto de la etiqueta.'
   );
-  frases.push('El producto se ve completo, ocupando del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto, apoyado sobre la superficie despejada de Imagen 2 y con su sombra de contacto.');
+  frases.push('El producto se ve completo dentro de la zona de Imagen 3 (del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto) y el resto de la escena queda igual que en Imagen 2.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
@@ -608,7 +608,8 @@ async function faseGenerar(body: any) {
   const avisoEscena = esc.aviso || '';
 
   const t = Date.now();
-  const candidata = await generarImg(promptRecrearDe(base, desc), [fotoReferencia, esc.fondo], conteo);
+  const guia = await componerGuia(esc.fondo, fotoReferencia, L.zonas.producto);
+  const candidata = await generarImg(promptRecrearDe(base, desc), [fotoReferencia, esc.fondo, guia], conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
   const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
@@ -659,7 +660,8 @@ async function faseRecrear(body: any) {
   }
 
   const t = Date.now();
-  const candidata = await generarImg(promptRecrearDe(base, desc, faltas, motivoEscena), [fotoReferencia, escena], conteo);
+  const guia = await componerGuia(escena, fotoReferencia, L.zonas.producto);
+  const candidata = await generarImg(promptRecrearDe(base, desc, faltas, motivoEscena), [fotoReferencia, escena, guia], conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
   const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
@@ -720,7 +722,9 @@ async function faseRespaldo(body: any) {
     tiempos.total_ms = Date.now() - t0;
     return NextResponse.json(
       {
-        error: 'No se pudo separar el producto del fondo de la foto. Sube otra foto donde el producto se vea completo y con buena luz.',
+        error: !contornoOk || !fotoCaja
+          ? 'No se pudo separar el producto del fondo de la foto. Sube otra foto donde el producto se vea completo y con buena luz.'
+          : 'La recreación no logró colocar el producto dentro de su zona y tu foto tiene el producto hasta el borde del cuadro. Sube una foto del producto completo con un poco de margen alrededor.',
         fase: 'requiere_otra_foto',
         requiere_otra_foto: true,
         intentos,

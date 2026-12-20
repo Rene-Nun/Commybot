@@ -310,3 +310,60 @@ export async function comprimirJpeg(dataUrl: string, maxLado: number, calidad: n
     return dataUrl;
   }
 }
+
+// Guia de composicion para el modelo de imagen: la escena de fondo con el recorte del producto
+// ya colocado dentro de la zona del layout, al tamano que debe ocupar. El modelo la recibe como
+// tercera imagen para conservar ese lugar y esa escala al recrear el producto.
+export async function componerGuia(
+  escena: string,
+  producto: string,
+  zona: { x: number; y: number; w: number; h: number },
+  W = 1024,
+  H = 1280
+): Promise<string> {
+  try {
+    const bEsc = escena.includes(';base64,') ? escena.split(';base64,')[1] : escena;
+    const bProd = producto.includes(';base64,') ? producto.split(';base64,')[1] : producto;
+    const imgEsc = await loadImage(Buffer.from(bEsc, 'base64'));
+    const imgProd = await loadImage(Buffer.from(bProd, 'base64'));
+    const c = createCanvas(W, H);
+    const ctx = c.getContext('2d') as any;
+    if (!ctx) return escena;
+    const k = Math.max(W / imgEsc.width, H / imgEsc.height);
+    const dw = imgEsc.width * k;
+    const dh = imgEsc.height * k;
+    ctx.drawImage(imgEsc, (W - dw) / 2, (H - dh) / 2, dw, dh);
+
+    const zx = (zona.x / 100) * W;
+    const zy = (zona.y / 100) * H;
+    const zw = (zona.w / 100) * W;
+    const zh = (zona.h / 100) * H;
+    const kp = Math.min(zw / imgProd.width, zh / imgProd.height);
+    const pw = Math.max(1, imgProd.width * kp);
+    const ph = Math.max(1, imgProd.height * kp);
+    const px = zx + (zw - pw) / 2;
+    const py = zy + (zh - ph) / 2;
+
+    // El producto pegado con borde suave para que la guia se lea como una sola toma.
+    const capa = createCanvas(W, H);
+    const lctx = capa.getContext('2d') as any;
+    lctx.drawImage(imgProd, px, py, pw, ph);
+    const smw = 24;
+    const smh = Math.max(1, Math.round((smw * H) / W));
+    const mask = createCanvas(smw, smh);
+    const mctx = mask.getContext('2d') as any;
+    mctx.fillStyle = '#000';
+    mctx.fillRect(0, 0, smw, smh);
+    mctx.fillStyle = '#fff';
+    const b = 1.2;
+    mctx.fillRect(((px / W) * smw) + b, ((py / H) * smh) + b, Math.max(1, (pw / W) * smw - 2 * b), Math.max(1, (ph / H) * smh - 2 * b));
+    lctx.globalCompositeOperation = 'destination-in';
+    lctx.imageSmoothingEnabled = true;
+    lctx.drawImage(mask, 0, 0, W, H);
+    lctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(capa, 0, 0);
+    return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 88).toString('base64');
+  } catch {
+    return escena;
+  }
+}
