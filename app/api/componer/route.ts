@@ -155,12 +155,12 @@ function promptEscenaDe(b: Base, motivo?: string): string {
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
   frases.push('Ambiente: ' + b.fondo + '.');
-  frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente, sin el producto; del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie despejada y limpia donde después se posa el producto, con espacio libre.');
+  frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente. Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto se ve la superficie de la mesa vacía, continua y limpia, con espacio libre.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
   frases.push('El ambiente de ese lugar se ve alrededor de esas zonas.');
-  frases.push('La toma está a la distancia de una foto de celular a un producto servido: la zona despejada tiene el tamaño real de ese producto y todo el ambiente guarda esa proporción.');
+  frases.push('La toma está a la distancia de una foto de celular tomada desde el asiento de un comensal frente a la mesa: la superficie despejada tiene el tamaño real que se ve ahí y todo el ambiente guarda esa proporción.');
   frases.push('La toma es con ' + b.anguloTexto + ', a la altura de esa superficie.');
   frases.push('La paleta dominante es la del lugar; ' + (b.paleta.length ? b.paleta.join(', ') : 'los colores del negocio') + ' solo como acento.');
   if (motivo) frases.push('Corrige respecto del intento anterior: ' + motivo + '.');
@@ -176,6 +176,7 @@ function promptRecrearDe(b: Base, descripcion: string, faltas?: string[], motivo
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
   frases.push('Imagen 1 es la foto de referencia del producto. Imagen 2 es la escena del anuncio con la zona del producto despejada.');
+  frases.push('La imagen de salida conserva el encuadre, el ambiente y la luz de Imagen 2; de Imagen 1 solo toma el producto.');
   frases.push('Ambiente: ' + b.fondo + '.');
   frases.push(
     'Toma el producto de Imagen 1 y colócalo en la escena de Imagen 2, recreado con calidad profesional y el ángulo de cámara de la escena: ' +
@@ -221,6 +222,8 @@ type RevisionEscena = {
     velos: string[];
     textos: RevisionTexto[];
     logo: { version?: string; contraste?: number; umbral?: number; velo?: boolean } | null;
+    fallos: string[];
+    ok: boolean;
   };
 };
 
@@ -259,14 +262,16 @@ async function validarEscenaContrato(
   tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - t);
   if (v.ok) contarUsoVL(conteo, v.uso);
 
-  // La vision decide la estructura (una sola toma, producto en su zona). Si los textos y el logo
-  // se pueden poner SIN velo lo decide el propio renderLayout: se compone de prueba con esta
-  // imagen y se leen los velos del reporte. Es exactamente la misma cuenta que el render final.
+  // La vision decide la estructura (una sola toma, producto en su zona, zona despejada).
+  // El contraste lo decide el propio renderLayout: se compone de prueba con esta imagen y se
+  // lee su reporte. Si el texto o el logo alcanzan su umbral (con color neutro o con velo) la
+  // escena pasa; solo un fallo de contraste del reporte la rechaza.
   const tm = Date.now();
   let velos: string[] = [];
   let textosRev: RevisionTexto[] = [];
   let logoRev: RevisionEscena['revision']['logo'] = null;
-  let sinVelo = false;
+  let fallosRender: string[] = [];
+  let renderOk = false;
   try {
     const out = await renderLayout({
       layout: L,
@@ -293,32 +298,37 @@ async function validarEscenaContrato(
       ? { version: rep.logo.version, contraste: rep.logo.contraste, umbral: rep.logo.umbral, velo: !!rep.logo.velo }
       : null;
     if (rep.logo && rep.logo.velo) velos.push('logo');
-    sinVelo = velos.length === 0;
+    fallosRender = Array.isArray(rep.fallos) ? rep.fallos.map(String) : [];
+    renderOk = rep.ok === true;
   } catch {
-    velos = ['error_al_medir'];
-    sinVelo = false;
+    fallosRender = ['error_al_medir'];
+    renderOk = false;
   }
   tiempos.medicion_ms = (tiempos.medicion_ms || 0) + (Date.now() - tm);
 
   const sem = v.ok && v.lienzo && v.zona_producto;
-  const ok = sem && sinVelo;
+  const ok = sem && renderOk;
   if (v.ok && !ok) {
     const partes: string[] = [];
     if (!v.lienzo) partes.push('no llena el cuadro');
     if (!v.zona_producto) partes.push(vacia ? 'zona del producto no despejada' : 'producto fuera de su zona');
-    for (const idv of velos) partes.push('velo en ' + idv);
+    if (!renderOk) partes.push('contraste: ' + (fallosRender.join(', ') || 'sin medicion'));
     v.motivo = ((v.motivo ? v.motivo + ' ' : '') + '(' + partes.join('; ') + ')').slice(0, 300);
   }
   const motivo = ok ? '' : (v.ok ? v.motivo || 'sin motivo' : 'sin respuesta de la revisión');
+  // Al reintento de escena solo va lo que depende de la imagen (encuadre y zona). El
+  // contraste no se pide al generador: lo resuelve el render con color o velo.
   let motivoPrompt = '';
   if (!ok) {
     const mp: string[] = [];
-    if (v.ok && v.motivo) mp.push(v.motivo);
-    if (!sinVelo) mp.push('las zonas de texto y logo tienen que quedar lisas y despejadas, de un solo tono');
     if (!v.ok) mp.push('no se pudo revisar la escena');
+    else {
+      if (!v.lienzo) mp.push('la imagen es una sola toma continua que llena todo el cuadro, sin franjas ni bloques');
+      if (!v.zona_producto) mp.push(vacia ? 'la zona del producto se ve como superficie vacía y despejada' : 'el producto se ve completo y dentro de su zona');
+    }
     motivoPrompt = mp.join('; ').slice(0, 300);
   }
-  const revision = { velos, textos: textosRev, logo: logoRev };
+  const revision = { velos, textos: textosRev, logo: logoRev, fallos: fallosRender, ok: renderOk };
   return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, revision };
 }
 
@@ -335,7 +345,7 @@ async function generarEscenaValidada(base: Base, L: Layout, medida: EntradaMedid
   validaciones.push(sv.val);
   revisiones.push(sv.revision);
   if (!sv.ok) {
-    fondo = await generarImg(promptEscenaDe(base, sv.motivoPrompt || sv.motivo), null, conteo);
+    fondo = await generarImg(promptEscenaDe(base, sv.motivoPrompt), null, conteo);
     sv = await validarEscenaContrato(fondo, L, true, undefined, base.fondo, medida, tiempos, conteo);
     validaciones.push(sv.val);
     revisiones.push(sv.revision);
@@ -496,6 +506,13 @@ async function fasePreparar(req: Request, body: any) {
   // Sin contorno confiable el producto no se integra por recorte: nunca se pega un rectangulo.
   if (motivoClas === 'ok' && (contorno.ok !== true || !cajaMejorada)) motivoClas = 'sin_recorte';
   const compatible = motivoClas === 'ok';
+  // La referencia que se le manda al modelo de imagen y a la verificacion es el producto
+  // recortado a su caja real: el encuadre original no debe arrastrar la composicion.
+  let fotoReferencia = referencia;
+  if (contornoFull.ok && contornoFull.caja) {
+    const recortada = await recortarYMejorar(foto, contornoFull.caja);
+    if (recortada && recortada.startsWith('data:image/')) fotoReferencia = recortada;
+  }
   tiempos.recorte_ms = Date.now() - tRec;
 
   const ambienteRespaldo = ['El local del negocio a la hora de venta, luz natural de día, la mesa o el mostrador despejados', body.giro ? 'giro ' + String(body.giro) : '', body.tono ? 'tono ' + String(body.tono) : ''].filter(Boolean).join('; ');
@@ -518,7 +535,7 @@ async function fasePreparar(req: Request, body: any) {
     compatible,
     motivo_clasificacion: motivoClas,
     foto_mejorada: mejorada,
-    foto_referencia: referencia,
+    foto_referencia: fotoReferencia,
     foto_contorno: contorno.ok ? contorno.foto : '',
     contorno: { ok: contorno.ok, cobertura: contorno.cobertura, caja: contorno.ok && contorno.caja ? contorno.caja : null, motivo: contorno.motivo || '' },
     caja_mejorada: cajaMejorada,
@@ -636,7 +653,7 @@ async function faseRecrear(body: any) {
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
-    if (valEscena.sem) {
+    if (valEscena.ok) {
       return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: valEscena.revision }, tiempos, conteo, t0);
     }
   }
