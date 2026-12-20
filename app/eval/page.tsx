@@ -70,7 +70,7 @@ function limpiar(j: any) {
   delete c.foto_mejorada;
   delete c.foto_contorno;
   delete c.image;
-  delete c.escena;
+  if (typeof c.escena === 'string' && c.escena.startsWith('data:')) delete c.escena;
   return c;
 }
 
