@@ -133,3 +133,22 @@ export async function prepararFotoFiel(dataUrl: string, ancho: number, alto: num
     return dataUrl;
   }
 }
+
+
+// La caja del producto en coordenadas de la foto ya recortada (mismo margen de 8% que recortarYMejorar).
+export function cajaEnRecorte(caja: Caja | null): Caja | null {
+  if (!caja) return null;
+  const m = 8;
+  const x0 = Math.max(0, caja[0] - (caja[2] * m) / 100);
+  const y0 = Math.max(0, caja[1] - (caja[3] * m) / 100);
+  const x1 = Math.min(100, caja[0] + caja[2] + (caja[2] * m) / 100);
+  const y1 = Math.min(100, caja[1] + caja[3] + (caja[3] * m) / 100);
+  const rw = Math.max(0.001, x1 - x0);
+  const rh = Math.max(0.001, y1 - y0);
+  return [
+    ((caja[0] - x0) / rw) * 100,
+    ((caja[1] - y0) / rh) * 100,
+    (caja[2] / rw) * 100,
+    (caja[3] / rh) * 100,
+  ];
+}
