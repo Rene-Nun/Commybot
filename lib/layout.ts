@@ -482,6 +482,61 @@ function encajarFotoEnZona(ctx: any, img: any, zona: ZonaCaja, caja: [number, nu
     lctx.globalCompositeOperation = 'destination-in';
     lctx.imageSmoothingEnabled = true;
     lctx.drawImage(smask, 0, 0, smw, smh, 0, 0, W, H);
+    // Ajuste de luz del producto a la escena (luminancia media) y sombra de contacto suave.
+    try {
+      const banda = 0.06;
+      const bx0 = Math.max(0, Math.floor(zx - banda * W));
+      const by0 = Math.max(0, Math.floor(zy - banda * H));
+      const bx1 = Math.min(W, Math.ceil(zx + zw + banda * W));
+      const by1 = Math.min(H, Math.ceil(zy + zh + banda * H));
+      const sd = ctx.getImageData(bx0, by0, Math.max(1, bx1 - bx0), Math.max(1, by1 - by0));
+      let lumEsc = 0;
+      let nEsc = 0;
+      for (let yy = 0; yy < sd.height; yy += 8) {
+        for (let xx = 0; xx < sd.width; xx += 8) {
+          const gx = bx0 + xx;
+          const gy = by0 + yy;
+          if (gx >= zx && gx <= zx + zw && gy >= zy && gy <= zy + zh) continue;
+          const i4 = (yy * sd.width + xx) * 4;
+          lumEsc += 0.2126 * canalLum(sd.data[i4]) + 0.7152 * canalLum(sd.data[i4 + 1]) + 0.0722 * canalLum(sd.data[i4 + 2]);
+          nEsc++;
+        }
+      }
+      const cd = lctx.getImageData(0, 0, W, H);
+      const dd = cd.data as Uint8ClampedArray;
+      let lumP = 0;
+      let nP = 0;
+      for (let i4 = 0; i4 < dd.length; i4 += 4 * 11) {
+        if (dd[i4 + 3] < 128) continue;
+        lumP += 0.2126 * canalLum(dd[i4]) + 0.7152 * canalLum(dd[i4 + 1]) + 0.0722 * canalLum(dd[i4 + 2]);
+        nP++;
+      }
+      if (nEsc > 0 && nP > 0) {
+        const gan = Math.max(0.78, Math.min(1.22, lumEsc / Math.max(0.02, lumP)));
+        if (Math.abs(gan - 1) > 0.04) {
+          for (let i4 = 0; i4 < dd.length; i4 += 4) {
+            if (dd[i4 + 3] === 0) continue;
+            dd[i4] = Math.max(0, Math.min(255, dd[i4] * gan));
+            dd[i4 + 1] = Math.max(0, Math.min(255, dd[i4 + 1] * gan));
+            dd[i4 + 2] = Math.max(0, Math.min(255, dd[i4 + 2] * gan));
+          }
+          lctx.putImageData(cd, 0, 0);
+        }
+      }
+      const shW = 140;
+      const shH = Math.max(1, Math.round((shW * H) / W));
+      const sh = createCanvas(shW, shH);
+      const shc = sh.getContext('2d') as any;
+      shc.drawImage(capa, 0, 0, W, H, 0, 0, shW, shH);
+      shc.globalCompositeOperation = 'source-in';
+      shc.fillStyle = '#000000';
+      shc.fillRect(0, 0, shW, shH);
+      ctx.save();
+      ctx.globalAlpha = 0.34;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(sh, 0, Math.round(zh * 0.05), W, H);
+      ctx.restore();
+    } catch { /* sin ajuste de luz: la foto se dibuja tal cual */ }
   } else {
     const mask = createCanvas(mw, mh);
     const kctx = mask.getContext('2d') as any;
