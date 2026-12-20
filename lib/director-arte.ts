@@ -79,7 +79,7 @@ export let ultimoDiagnosticoDirector = '';
 
 async function pedir(key: string, contenido: unknown[], evitar: string[], contrato?: string): Promise<Omit<Concepto, 'novedad'>[]> {
   let texto = INSTRUCCION;
-  if (contrato) texto += '\n\n' + contrato + '\nEscribe el campo "fondo" con el ambiente acomodado a esas zonas y con la misma cámara de la escena: lugar, luz, lente, distancia, ángulo y altura de cámara, y lo que se ve al fondo del lugar.';
+  if (contrato) texto += '\n\n' + contrato + '\nEscribe el campo "fondo" con el ambiente acomodado a esas zonas.';
   if (evitar.length) texto += '\n\nYa hiciste estas piezas para este negocio; no las repitas: ' + evitar.slice(-4).join(' | ').slice(0, 600);
   const diag: string[] = [];
 

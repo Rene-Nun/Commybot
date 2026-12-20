@@ -160,8 +160,7 @@ function promptEscenaDe(b: Base, motivo?: string): string {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
   frases.push('El ambiente de ese lugar se ve alrededor de esas zonas.');
-  frases.push('La toma está a la distancia de una foto de celular tomada desde el asiento de un comensal frente a la mesa: la mesa se extiende desde el borde de abajo hacia el fondo del lugar, que se ve por encima de ella y desenfocado.');
-  frases.push('La zona despejada es el espacio de un plato servido de unos 25 cm de ancho; los objetos del ambiente (tazas, vasos, cubiertos, servilletas, menús) se ven a su tamaño real junto a ese plato, alrededor de la zona.');
+  frases.push('La toma está a la distancia de una foto de celular tomada desde el asiento de un comensal frente a la mesa: la superficie despejada tiene el tamaño real que se ve ahí y todo el ambiente guarda esa proporción.');
   frases.push('La toma es con ' + b.anguloTexto + ', a la altura de esa superficie.');
   frases.push('La paleta dominante es la del lugar; ' + (b.paleta.length ? b.paleta.join(', ') : 'los colores del negocio') + ' solo como acento.');
   if (motivo) frases.push('Corrige respecto del intento anterior: ' + motivo + '.');
