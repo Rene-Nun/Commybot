@@ -101,9 +101,9 @@ export default function Page() {
       const A = await post({ fase: 'preparar', contexto, giro: giro || undefined, tono: tono || undefined, paleta: paleta.trim() || undefined, layout: layoutSel || undefined, foto });
       acum.push(limpiar(A));
       setFases(acum.slice());
-      const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, escena: A.escena, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
+      const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, caja_mejorada: A.caja_mejorada, escena: A.escena, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
 
-      setEtapa(A.compatible ? 'Generando la escena con tu producto…' : 'Recreando el producto y verificando su fidelidad…');
+      setEtapa(A.compatible ? 'Acomodando tu foto en el layout…' : 'Recreando el producto y verificando su fidelidad…');
       const B = await post({ fase: 'generar', compatible: A.compatible, ...comun });
       acum.push(limpiar(B));
       setFases(acum.slice());
