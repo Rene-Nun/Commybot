@@ -416,27 +416,29 @@ async function fasePreparar(req: Request, body: any) {
   conteo.direccion_llamada += 1;
 
   const tPrep = Date.now();
-  const [pz, analisisCrudo] = await Promise.all([
-    fetch(origin + '/api/pieza', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contexto,
-        giro: body.giro,
-        tono: body.tono,
-        brief: body.brief,
-        anteriores: body.anteriores,
-        layout: body.layout,
-      }),
+  // Primero se lee la foto: su descripcion del producto entra a la redaccion para que la
+  // "descripcion" de la pieza nombre lo que de verdad se ve.
+  const analisisCrudo = await analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: '' });
+  const productoFoto = analisisCrudo.ok && analisisCrudo.descripcion ? analisisCrudo.descripcion : '';
+  const pz = await fetch(origin + '/api/pieza', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contexto,
+      giro: body.giro,
+      tono: body.tono,
+      brief: body.brief,
+      anteriores: body.anteriores,
+      layout: body.layout,
+      ...(productoFoto ? { producto: productoFoto } : {}),
+    }),
+  })
+    .then(async (r) => {
+      let j: any = null;
+      try { j = await r.json(); } catch {}
+      return { ok: r.ok, j };
     })
-      .then(async (r) => {
-        let j: any = null;
-        try { j = await r.json(); } catch {}
-        return { ok: r.ok, j };
-      })
-      .catch(() => ({ ok: false, j: null })),
-    analizarFotoProducto({ key: DASHSCOPE_API_KEY, foto, anguloRequerido: '' }),
-  ]);
+    .catch(() => ({ ok: false, j: null }));
   let analisis: AnalisisFoto = analisisCrudo;
 
   if (!pz.ok || !pz.j || !pz.j.layout || !LAYOUTS[pz.j.layout]) {

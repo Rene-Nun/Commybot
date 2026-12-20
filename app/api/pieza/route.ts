@@ -15,6 +15,7 @@ type Entrada = {
   brief?: Record<string, unknown> | null;
   anteriores?: string[];
   layout?: string;
+  producto?: string;
 };
 
 // Cada requisito se comprueba contra los datos que trae la promoción, no contra archivos subidos.
@@ -85,6 +86,7 @@ export async function POST(req: Request) {
       brief: body.brief && typeof body.brief === 'object' ? body.brief : null,
       anteriores: Array.isArray(body.anteriores) ? body.anteriores.filter((x: unknown): x is string => typeof x === 'string') : [],
       layout: typeof body.layout === 'string' ? body.layout : '',
+      producto: typeof body.producto === 'string' ? body.producto.replace(/\s+/g, ' ').trim().slice(0, 600) : '',
     };
     if (!e.contexto) return NextResponse.json({ error: 'Falta el contexto de la promoción' }, { status: 400 });
     if (!DEEPSEEK_API_KEY) return NextResponse.json({ error: 'Falta DEEPSEEK_API_KEY' }, { status: 500 });
@@ -123,6 +125,7 @@ export async function POST(req: Request) {
     const guion = zonas
       .map(([id, z]) =>
         '- ' + id + ' (rol ' + z.rol + '): ' + (z.pide || 'texto para esta zona') +
+        (e.producto && id === 'descripcion' ? ' Usa el nombre y los elementos visibles del producto tal como se describen en la foto.' : '') +
         '. Máximo ' + (z.max_caracteres || 40) + ' caracteres' +
         (z.max_lineas ? ' y ' + z.max_lineas + ' línea(s)' : '') +
         (z.opcional ? '. Opcional: déjalo vacío si no aplica' : '') + '.'
@@ -141,6 +144,7 @@ export async function POST(req: Request) {
           '\n\nDatos:\n- Giro: ' + (e.giro || 'no especificado') +
           '\n- Tono: ' + (e.tono || 'cercano y confiable') +
           '\n- Promoción: ' + e.contexto +
+          (e.producto ? '\n- Producto de la foto: ' + e.producto + '\nEl producto de la foto es el que aparece en la pieza: nombra lo que de verdad se ve ahí, sin cambiar el platillo ni agregar ingredientes o elementos que no aparecen en la foto.' : '') +
           '\n\nZonas a llenar:\n' + guion +
           '\n\nNo inventes precios, fechas ni datos que no estén en la promoción.' +
           '\nDevuelve SOLO JSON con estas llaves: {' + llaves + '}' + aviso,
