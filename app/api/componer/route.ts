@@ -109,9 +109,9 @@ function promptConContrato(o: { L: Layout; escena: string; paleta: string[]; ang
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
   frases.push('Escena: ' + o.escena + '.');
   frases.push(o.producto);
-  frases.push('El producto queda dentro de la zona del cuadro que va del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento de ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento de alto.');
+  frases.push('El producto se ve completo y grande, ocupando del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto.');
   for (const z of libres) {
-    frases.push('La franja del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento de ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento de alto queda como fondo limpio y despejado, sin objetos encima.');
+    frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
   if (o.decoracion) frases.push(o.decoracion);
   frases.push('La toma es con ' + o.anguloTexto + ', y el producto se ve a tamaño real.');
@@ -122,7 +122,7 @@ function promptConContrato(o: { L: Layout; escena: string; paleta: string[]; ang
 function promptIntegrarDe(b: Base): string {
   return promptConContrato({
     ...b,
-    producto: 'Usa la foto de referencia del producto tal cual es, con su forma, color y empaque originales, e intégrala a la escena con luz y sombra reales.',
+    producto: 'Usa la foto de referencia del producto tal cual es: mismos ingredientes, mismas piezas, misma forma, color y empaque originales, integrado a la escena con luz y sombra reales.',
   });
 }
 
@@ -286,7 +286,16 @@ async function faseGenerar(body: any) {
     const t = Date.now();
     const escenaFinal = await generarImg(promptIntegrarDe(base), fotoMejorada, conteo);
     tiempos.escena_ms = Date.now() - t;
-    return componer(body, L, pieza, escenaFinal, { ruta: 'original_mejorada', intentos: 0, verificacion: null }, tiempos, conteo, t0);
+    // La integración también se verifica: el modelo puede alterar ingredientes al redibujar.
+    const tv = Date.now();
+    const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoMejorada, generada: escenaFinal });
+    tiempos.verificacion_ms = Date.now() - tv;
+    if (v.ok) contarUsoVL(conteo, v.uso);
+    if (v.ok && v.fiel) {
+      return componer(body, L, pieza, escenaFinal, { ruta: 'original_mejorada', intentos: 0, verificacion: v }, tiempos, conteo, t0);
+    }
+    tiempos.total_ms = Date.now() - t0;
+    return NextResponse.json({ fase: 'reintento', intentos: 0, verificacion: v, tiempos, costo: costoDe(conteo) });
   }
 
   const t = Date.now();
@@ -327,7 +336,8 @@ async function faseRecrear(body: any) {
   if (v.ok) contarUsoVL(conteo, v.uso);
 
   if (v.ok && v.fiel) {
-    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 2, verificacion: v }, tiempos, conteo, t0);
+    const previos = body.intentos_previos === undefined ? 1 : Math.max(0, Number(body.intentos_previos) || 0);
+    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: previos + 1, verificacion: v }, tiempos, conteo, t0);
   }
   tiempos.total_ms = Date.now() - t0;
   const completo = body.analisis && body.analisis.completo === true;
