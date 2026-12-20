@@ -138,11 +138,11 @@ function contratoFondo(L: Layout): string {
   const libres = (L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(L, z));
   const f: string[] = [];
   f.push('El fondo se ve detrás de un layout con estas zonas (porcentajes del ancho y alto de la imagen).');
-  f.push('Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto queda la superficie continua y despejada donde se posa el producto.');
+  f.push('Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto se ve la mesa lisa y desnuda (sin platos, sin comida y sin objetos), continua y limpia: es la zona despejada donde después se agrega el producto.');
   for (const z of libres) {
     f.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto queda una zona tranquila y despejada para el texto o el logo del layout.');
   }
-  f.push('Los objetos del ambiente se acomodan alrededor de esas zonas, en los bordes y las esquinas, y guardan proporción con el producto real que ocupará esa superficie (por ejemplo, el tamaño de un plato servido).');
+  f.push('Los objetos del ambiente se acomodan alrededor de esas zonas, en los bordes y las esquinas, y guardan proporción con el producto real que se verá en esa zona.');
   return f.join(' ');
 }
 
@@ -155,7 +155,7 @@ function promptEscenaDe(b: Base, motivo?: string): string {
   const frases: string[] = [];
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
   frases.push('Ambiente: ' + b.fondo + '.');
-  frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente. Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto se ve la superficie de la mesa vacía, continua y limpia, con espacio libre.');
+  frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente. Del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto se ve solo la superficie de la mesa, lisa y desnuda (sin platos, sin comida y sin objetos), continua y limpia, con espacio libre.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
@@ -181,7 +181,7 @@ function promptRecrearDe(b: Base, descripcion: string, faltas?: string[], motivo
       (descripcion || 'el producto de la referencia') +
       '. Conserva el mismo número de piezas, los mismos colores y, si hay empaque, el mismo texto de la etiqueta.'
   );
-  frases.push('El resto de la escena de Imagen 2 (la mesa, el ambiente, la luz y las zonas despejadas) queda igual; el producto queda completo dentro de la zona que ocupa en Imagen 2 (del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto).');
+  frases.push('El resto de la escena de Imagen 2 (la mesa, el ambiente, la luz y las zonas despejadas) queda igual; el producto queda completo, centrado y con el mismo tamaño que tiene en Imagen 2, dentro de la zona despejada del ' + p.x + ' al ' + (p.x + p.w) + ' por ciento del ancho y del ' + p.y + ' al ' + (p.y + p.h) + ' por ciento del alto.');
   for (const z of libres) {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }

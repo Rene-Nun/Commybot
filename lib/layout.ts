@@ -165,7 +165,7 @@ export const AROMA_03: Layout = {
       descripcion: { x: 12.5, y: 82.8, w: 14.5, h: 4.7, rol: 'apoyo', tamano: 2.4, min: 1.8, alineacion: 'centro', peso: 700, fuente: 'apoyo', color: 'claro', max_lineas: 3, max_caracteres: 36, velo: { tipo: 'degradado', color: 'oscuro', intensidad: 'suave', solo_si_contraste_bajo: true }, pide: 'Nombre del platillo o producto y porcion o medida si la hay.' },
       legales: { x: 21.3, y: 94.1, w: 57.5, h: 3.4, rol: 'apoyo', tamano: 1.6, min: 1.3, alineacion: 'centro', peso: 400, fuente: 'apoyo', color: 'oscuro', max_lineas: 2, opcional: true, pide: 'Vigencia y condiciones de la promocion; vacio si no hay datos.' },
     },
-    producto: { x: 27.5, y: 60.5, w: 45, h: 24.5 },
+    producto: { x: 26.5, y: 56, w: 47, h: 29 },
     logo: { x: 79.6, y: 84.5, w: 16.1, h: 9.7 },
   },
   contraste_minimo: 4.5,
