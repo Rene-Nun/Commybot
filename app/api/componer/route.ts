@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, validarEscena, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar, cajaEnRecorte } from '@/lib/foto-producto';
+import { recortarYMejorar, cajaEnRecorte, recortarContorno } from '@/lib/foto-producto';
 import { conceptos } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -328,6 +328,7 @@ async function fasePreparar(req: Request, body: any) {
   const tRec = Date.now();
   const mejorada = await recortarYMejorar(foto, analisis.caja);
   const cajaMejorada = cajaEnRecorte(analisis.caja);
+  const contorno = await recortarContorno(mejorada);
   tiempos.recorte_ms = Date.now() - tRec;
 
   let escena = csConceptos.length ? csConceptos[0].escena : '';
@@ -343,6 +344,8 @@ async function fasePreparar(req: Request, body: any) {
     compatible,
     motivo_clasificacion: motivoClas,
     foto_mejorada: mejorada,
+    foto_contorno: contorno.foto,
+    contorno: { ok: contorno.ok, cobertura: contorno.cobertura, motivo: contorno.motivo || '' },
     caja_mejorada: cajaMejorada,
     escena,
     tiempos,
@@ -356,6 +359,7 @@ type Contexto = {
   base: Base;
   analisis: Partial<AnalisisFoto> & { descripcion?: string; completo?: boolean };
   fotoMejorada: string;
+  fotoContorno: string;
   fotoCaja: [number, number, number, number] | null;
   tiempos: Record<string, number>;
   conteo: Conteo;
@@ -373,7 +377,8 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
   if (!base) return { error: NextResponse.json({ error: 'Layout desconocido' }, { status: 400 }) };
   const analisis = body.analisis && typeof body.analisis === 'object' ? body.analisis : {};
   const fotoCaja = parseCaja(body.caja_mejorada);
-  return { pieza, L, base, analisis, fotoMejorada, fotoCaja, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
+  const fotoContorno = typeof body.foto_contorno === 'string' && body.foto_contorno.startsWith('data:image/') ? body.foto_contorno : fotoMejorada;
+  return { pieza, L, base, analisis, fotoMejorada, fotoContorno, fotoCaja, tiempos: {}, conteo: conteoNuevo(), t0: Date.now() };
 }
 
 // Fase 2: si la foto es compatible, se genera la escena del layout (sin producto) y el motor
@@ -381,12 +386,12 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
 async function faseGenerar(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, analisis, fotoMejorada, fotoCaja, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, analisis, fotoMejorada, fotoContorno, fotoCaja, tiempos, conteo, t0 } = ctx;
 
   if (body.compatible === true && fotoCaja) {
     const g = await generarEscenaValidada(base, L, tiempos, conteo, t0);
     if ('error' in g) return g.error;
-    return componer(body, L, pieza, fotoMejorada, { ruta: 'foto_en_escena', intentos: 0, verificacion: null, fotoCaja, fondo: g.fondo }, tiempos, conteo, t0);
+    return componer(body, L, pieza, fotoContorno, { ruta: 'foto_en_escena', intentos: 0, verificacion: null, fotoCaja, fondo: g.fondo }, tiempos, conteo, t0);
   }
 
   const t = Date.now();
@@ -468,12 +473,12 @@ async function faseRecrear(body: any) {
 async function faseRespaldo(body: any) {
   const ctx = leerContexto(body);
   if ('error' in ctx) return ctx.error;
-  const { pieza, L, base, fotoMejorada, fotoCaja, tiempos, conteo, t0 } = ctx;
+  const { pieza, L, base, fotoMejorada, fotoContorno, fotoCaja, tiempos, conteo, t0 } = ctx;
   const verificacion = body.verificacion && typeof body.verificacion === 'object' ? (body.verificacion as VerificacionFidelidad) : null;
   const intentos = Math.max(1, Number(body.intentos_previos) || 1);
   const g = await generarEscenaValidada(base, L, tiempos, conteo, t0);
   if ('error' in g) return g.error;
-  return componer(body, L, pieza, fotoMejorada, {
+  return componer(body, L, pieza, fotoContorno, {
     ruta: 'original_mejorada_tras_fallo',
     intentos,
     verificacion,
