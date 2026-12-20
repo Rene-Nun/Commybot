@@ -338,8 +338,9 @@ export async function componerGuia(
     const zy = (zona.y / 100) * H;
     const zw = (zona.w / 100) * W;
     const zh = (zona.h / 100) * H;
-    // 90% de la zona: deja un colchon para que la recreacion no se salga del contrato.
-    const kp = Math.min(zw / imgProd.width, zh / imgProd.height) * 0.9;
+    // 70% de la zona: el modelo suele agrandar el producto; con colchon queda dentro del
+    // contrato y luego el motor reencuadra la toma al tamaño de la zona.
+    const kp = Math.min(zw / imgProd.width, zh / imgProd.height) * 0.7;
     const pw = Math.max(1, imgProd.width * kp);
     const ph = Math.max(1, imgProd.height * kp);
     const px = zx + (zw - pw) / 2;
@@ -366,5 +367,66 @@ export async function componerGuia(
     return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 88).toString('base64');
   } catch {
     return escena;
+  }
+}
+
+// Reencuadra una imagen generada para que el producto medido por la vision (cajaPct) quede
+// centrado y dentro de la zona del layout (zonaPct). Solo acerca (zoom >= 1): recorta y escala
+// la toma; nunca inventa pixeles fuera de la imagen.
+export async function encuadrarProducto(
+  dataUrl: string,
+  cajaPct: [number, number, number, number],
+  zonaPct: { x: number; y: number; w: number; h: number },
+  llenado = 0.94,
+  zoomMax = 1.35
+): Promise<{ foto: string; zoom: number } | null> {
+  try {
+    const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
+    const img = await loadImage(Buffer.from(b64, 'base64'));
+    const W = img.width;
+    const H = img.height;
+    const bw = Math.max(1, (cajaPct[2] / 100) * W);
+    const bh = Math.max(1, (cajaPct[3] / 100) * H);
+    const bcx = (cajaPct[0] / 100) * W + bw / 2;
+    const bcy = (cajaPct[1] / 100) * H + bh / 2;
+    const zx = (zonaPct.x / 100) * W;
+    const zy = (zonaPct.y / 100) * H;
+    const zw = (zonaPct.w / 100) * W;
+    const zh = (zonaPct.h / 100) * H;
+    const tcx0 = zx + zw / 2;
+    const tcy0 = zy + zh / 2;
+    let s = Math.min((zw * llenado) / bw, (zh * llenado) / bh, zoomMax);
+    if (!(s >= 1.04)) return null;
+    let tcx = tcx0;
+    let tcy = tcy0;
+    let ok = false;
+    for (let paso = 0; paso < 10 && s >= 1.04; paso++) {
+      // El encuadre debe caber en la imagen original y el producto dentro de la zona.
+      const x0 = Math.max(zx + (bw * s) / 2, W - s * (W - bcx));
+      const x1 = Math.min(zx + zw - (bw * s) / 2, s * bcx);
+      const y0 = Math.max(zy + (bh * s) / 2, H - s * (H - bcy));
+      const y1 = Math.min(zy + zh - (bh * s) / 2, s * bcy);
+      if (x0 <= x1 && y0 <= y1) {
+        tcx = Math.max(x0, Math.min(x1, tcx0));
+        tcy = Math.max(y0, Math.min(y1, tcy0));
+        ok = true;
+        break;
+      }
+      s *= 0.93;
+    }
+    if (!ok) return null;
+    const sw = W / s;
+    const sh = H / s;
+    const sx = Math.max(0, Math.min(W - sw, bcx - tcx / s));
+    const sy = Math.max(0, Math.min(H - sh, bcy - tcy / s));
+    const c = createCanvas(W, H);
+    const ctx = c.getContext('2d') as any;
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+    return { foto: 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 92).toString('base64'), zoom: Math.round(s * 100) / 100 };
+  } catch {
+    return null;
   }
 }

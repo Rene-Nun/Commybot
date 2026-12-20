@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, validarEscena, reboxProducto, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia } from '@/lib/foto-producto';
+import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia, encuadrarProducto } from '@/lib/foto-producto';
 import { conceptos, ultimoDiagnosticoDirector } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -160,7 +160,8 @@ function promptEscenaDe(b: Base, motivo?: string): string {
     frases.push('Del ' + z.x + ' al ' + (z.x + z.w) + ' por ciento del ancho y del ' + z.y + ' al ' + (z.y + z.h) + ' por ciento del alto, el fondo es liso y despejado.');
   }
   frases.push('El ambiente de ese lugar se ve alrededor de esas zonas.');
-  frases.push('La toma está a la distancia de una foto de celular tomada desde el asiento de un comensal frente a la mesa: la superficie despejada tiene el tamaño real que se ve ahí y todo el ambiente guarda esa proporción.');
+  frases.push('La toma está a la distancia de una foto de celular tomada desde el asiento de un comensal frente a la mesa: la mesa se extiende desde el borde de abajo hacia el fondo del lugar, que se ve por encima de ella y desenfocado.');
+  frases.push('La zona despejada es el espacio de un plato servido de unos 25 cm de ancho; los objetos del ambiente (tazas, vasos, cubiertos, servilletas, menús) se ven a su tamaño real junto a ese plato, alrededor de la zona.');
   frases.push('La toma es con ' + b.anguloTexto + ', a la altura de esa superficie.');
   frases.push('La paleta dominante es la del lugar; ' + (b.paleta.length ? b.paleta.join(', ') : 'los colores del negocio') + ' solo como acento.');
   if (motivo) frases.push('Corrige respecto del intento anterior: ' + motivo + '.');
@@ -335,6 +336,36 @@ async function validarEscenaContrato(
   }
   const revision = { velos, textos: textosRev, logo: logoRev, fallos: fallosRender, ok: renderOk };
   return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, revision };
+}
+
+// Reencuadre del motor: si la recreacion fiel no entra en la zona (o entra chica), se recorta y
+// escala la toma usando la caja que midio la vision para dejar el producto centrado y del tamaño
+// de la zona, y se vuelve a validar. El modelo de imagen no tiene que acertar el encuadre.
+async function reencuadrarYValidar(
+  candidata: string,
+  val: RevisionEscena | null,
+  L: Layout,
+  desc: string,
+  ambiente: string,
+  medida: EntradaMedida,
+  tiempos: Record<string, number>,
+  conteo: Conteo
+): Promise<{ ok: boolean; foto: string | null; revision: RevisionEscena['revision'] | null; val: RevisionEscena | null }> {
+  if (!val) return { ok: false, foto: null, revision: null, val: null };
+  const base = val.ok ? candidata : null;
+  if (val.val && val.val.caja) {
+    const t = Date.now();
+    const enc = await encuadrarProducto(candidata, val.val.caja, aCuadroGenerado(L, L.zonas.producto));
+    tiempos.reencuadre_ms = (tiempos.reencuadre_ms || 0) + (Date.now() - t);
+    if (enc) {
+      const v2 = await validarEscenaContrato(enc.foto, L, false, desc, ambiente, medida, tiempos, conteo);
+      if (v2.ok) return { ok: true, foto: enc.foto, revision: v2.revision, val: v2 };
+      if (base) return { ok: true, foto: base, revision: val.revision, val };
+      return { ok: false, foto: null, revision: null, val: v2 };
+    }
+  }
+  if (base) return { ok: true, foto: base, revision: val.revision, val };
+  return { ok: false, foto: null, revision: null, val };
 }
 
 // Genera la escena del anuncio sin producto a 1024x1280 y la valida contra el contrato del
@@ -624,9 +655,11 @@ async function faseGenerar(body: any) {
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
-    if (valEscena.ok) {
-      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: valEscena.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
+    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo);
+    if (enc.ok && enc.foto && enc.revision) {
+      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
     }
+    if (enc.val) valEscena = enc.val;
   }
   tiempos.total_ms = Date.now() - t0;
   return NextResponse.json({
@@ -636,6 +669,7 @@ async function faseGenerar(body: any) {
     verificacion: v,
     validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
     revision_escena: valEscena ? valEscena.revision : null,
+    candidata: await comprimirJpeg(candidata, GEN_H, 88),
     escena_vacia: await comprimirJpeg(esc.fondo, GEN_H, 88),
     tiempos,
     costo: costoDe(conteo),
@@ -685,9 +719,11 @@ async function faseRecrear(body: any) {
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
-    if (valEscena.ok) {
-      return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: valEscena.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
+    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo);
+    if (enc.ok && enc.foto && enc.revision) {
+      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
     }
+    if (enc.val) valEscena = enc.val;
   }
   tiempos.total_ms = Date.now() - t0;
   return NextResponse.json({
@@ -697,6 +733,7 @@ async function faseRecrear(body: any) {
     verificacion: v,
     validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
     revision_escena: valEscena ? valEscena.revision : null,
+    candidata: await comprimirJpeg(candidata, GEN_H, 88),
     tiempos,
     costo: costoDe(conteo),
   });

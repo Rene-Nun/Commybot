@@ -45,6 +45,7 @@ function limpiar(j: any) {
   delete c.foto_contorno;
   delete c.image;
   delete c.escena_vacia;
+  delete c.candidata;
   if (typeof c.escena === 'string' && c.escena.startsWith('data:')) delete c.escena;
   return c;
 }
@@ -65,6 +66,7 @@ export default function Page() {
   const [fases, setFases] = useState<any[]>([]);
   const [err, setErr] = useState('');
   const [copiado, setCopiado] = useState(false);
+  const [candidata, setCandidata] = useState('');
 
   useEffect(() => {
     fetch('/api/layout')
@@ -96,6 +98,7 @@ export default function Page() {
     setErr('');
     setRes(null);
     setFases([]);
+    setCandidata('');
     if (!contexto.trim()) { setErr('Escribe la promoción'); return; }
     if (!foto) { setErr('Elige la foto del producto'); return; }
     setCargando(true);
@@ -111,21 +114,26 @@ export default function Page() {
       const B = await post({ fase: 'generar', compatible: A.compatible, ...comun });
       acum.push(limpiar(B));
       setFases(acum.slice());
+      if (B.candidata) setCandidata(B.candidata);
 
       if (B.fase === 'final') {
+        setCandidata('');
         setRes(B);
       } else if (B.fase === 'reintento') {
         setEtapa('La recreación no pasó la verificación; hago un último intento…');
         const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, aviso_escena: B.aviso_escena || undefined, intentos_previos: B.intentos ?? 1, ...comun });
         acum.push(limpiar(C));
         setFases(acum.slice());
+        if (C.candidata) setCandidata(C.candidata);
         if (C.fase === 'final') {
+          setCandidata('');
           setRes(C);
         } else if (C.fase === 'fidelidad_fallida') {
           setEtapa('La recreación no pasó la verificación; compongo tu foto original mejorada sobre una escena nueva…');
           const D = await post({ fase: 'respaldo', verificacion: C.verificacion, intentos_previos: C.intentos ?? 1, ...comun });
           acum.push(limpiar(D));
           setFases(acum.slice());
+          setCandidata('');
           setRes(D);
         } else {
           setRes(C);
@@ -218,6 +226,13 @@ export default function Page() {
 
       {etapa ? <p style={{ fontSize: 14, color: '#555', marginTop: 12 }}>{etapa}</p> : null}
       {err ? <p style={{ color: '#c00', marginTop: 12 }}>{err}</p> : null}
+
+      {candidata ? (
+        <div style={{ marginTop: 16 }}>
+          <p style={{ fontSize: 13, fontWeight: 600 }}>Recreación rechazada por la compuerta</p>
+          <img src={candidata} alt="recreación rechazada" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
+        </div>
+      ) : null}
 
       {res && res.image ? (
         <div style={{ marginTop: 16 }}>

@@ -168,6 +168,7 @@ export type ValidacionEscena = {
   ok: boolean;
   lienzo: boolean;
   zona_producto: boolean;
+  caja: [number, number, number, number] | null;
   motivo: string;
   uso: Uso;
   ms: number;
@@ -196,17 +197,30 @@ export async function validarEscena(o: {
     lineas.push('zona_producto: true si DENTRO del rectángulo rojo solo se ve la superficie de la mesa (madera, mantel o textura continua), sin objetos, sin platos y sin comida. Los objetos que estén FUERA del rectángulo no cuentan.');
   } else {
     lineas.push('zona_producto: true si el producto' + (o.producto ? ' (' + o.producto + ')' : '') + ' se ve completo y DENTRO del rectángulo rojo, aunque toque sus bordes; false si queda fuera del rectángulo, si se ve gigante ocupando casi todo el cuadro o si no aparece.');
+    lineas.push('caja: rectángulo [x,y,ancho,alto] en porcentaje del ancho y alto de la foto que encierra todo el producto' + (o.producto ? ' (' + o.producto + ')' : '') + ' con su plato y guarnición; null si el producto no aparece.');
   }
   lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
-  lineas.push('Devuelve SOLO JSON: {"lienzo":true|false,"zona_producto":true|false,"motivo":"..."}');
+  lineas.push('Devuelve SOLO JSON: {"lienzo":true|false,"zona_producto":true|false,"caja":[x,y,w,h]|null,"motivo":"..."}');
   lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
-  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: marcada } }, { type: 'text', text: lineas.join('\n') }], 160);
+  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: marcada } }, { type: 'text', text: lineas.join('\n') }], 220);
   const obj = r.obj || {};
   const si = (x: unknown) => x === true || x === 'true';
+  let caja: [number, number, number, number] | null = null;
+  if (!o.vacia && Array.isArray(obj.caja) && obj.caja.length === 4) {
+    const n = (obj.caja as unknown[]).map(Number);
+    if (n.every((v) => Number.isFinite(v))) {
+      const x = Math.max(0, Math.min(100, n[0]));
+      const y = Math.max(0, Math.min(100, n[1]));
+      const w = Math.max(1, Math.min(100 - x, n[2]));
+      const h = Math.max(1, Math.min(100 - y, n[3]));
+      if (w > 1 && h > 1) caja = [x, y, w, h];
+    }
+  }
   return {
     ok: !!r.obj,
     lienzo: si(obj.lienzo),
     zona_producto: si(obj.zona_producto),
+    caja,
     motivo: typeof obj.motivo === 'string' ? obj.motivo.replace(/\s+/g, ' ').trim().slice(0, 240) : '',
     uso: r.uso,
     ms: r.ms,
