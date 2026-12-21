@@ -421,6 +421,7 @@ export type MedidaProducto = {
   invadidas: number[];
   motivo: string;
   ms: number;
+  overlay?: string;
 };
 
 export async function medirProducto(
@@ -537,7 +538,43 @@ export async function medirProducto(
     });
     const libre = invadidas.length === 0;
     const motivo = !completo ? 'el producto toca el borde del cuadro' : !libre ? 'el producto invade la zona de texto o logo' : '';
-    return { ok: true, caja, cobertura: Math.round((area / n) * 1000) / 1000, completo, libre, invadidas, motivo, ms: Date.now() - t0 };
+    let overlay: string | undefined;
+    if (!completo || !libre) {
+      try {
+        const diag = createCanvas(W, H);
+        const dctx = diag.getContext('2d') as any;
+        dctx.drawImage(imgA, 0, 0, W, H);
+        const mc = createCanvas(w, h);
+        const mctx = mc.getContext('2d') as any;
+        const mid = mctx.createImageData(w, h);
+        for (let p = 0; p < n; p++) {
+          if (!mask[p]) continue;
+          const i = p * 4;
+          mid.data[i] = 255;
+          mid.data[i + 1] = 0;
+          mid.data[i + 2] = 0;
+          mid.data[i + 3] = 120;
+        }
+        mctx.putImageData(mid, 0, 0);
+        dctx.imageSmoothingEnabled = false;
+        dctx.drawImage(mc, 0, 0, w, h, 0, 0, W, H);
+        const bx = (x0 / 100) * W;
+        const by = (y0 / 100) * H;
+        const bw = ((x1 - x0) / 100) * W;
+        const bh = ((y1 - y0) / 100) * H;
+        const lw = Math.max(2, Math.round(W * 0.003));
+        dctx.lineWidth = lw * 2;
+        dctx.strokeStyle = '#000000';
+        dctx.strokeRect(bx, by, bw, bh);
+        dctx.lineWidth = lw;
+        dctx.strokeStyle = '#00E5FF';
+        dctx.strokeRect(bx, by, bw, bh);
+        overlay = 'data:image/png;base64,' + diag.toBuffer('image/png').toString('base64');
+      } catch {
+        overlay = undefined;
+      }
+    }
+    return { ok: true, caja, cobertura: Math.round((area / n) * 1000) / 1000, completo, libre, invadidas, motivo, ms: Date.now() - t0, ...(overlay ? { overlay } : {}) };
   } catch {
     return fallo();
   }

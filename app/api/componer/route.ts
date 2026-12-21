@@ -216,6 +216,7 @@ type RevisionEscena = {
   val: ValidacionEscena | null;
   motivo: string;
   motivoPrompt: string;
+  overlay?: string | null;
   revision: {
     velos: string[];
     textos: RevisionTexto[];
@@ -432,7 +433,7 @@ async function validarRecreacion(
     ms: m.ms,
   };
   const revision = { velos: r.velos, textos: r.textos, logo: r.logo, fallos: r.fallos, ok: r.ok };
-  return { ok, sem, val, motivo, motivoPrompt, revision };
+  return { ok, sem, val, motivo, motivoPrompt, revision, overlay: m.overlay || null };
 }
 
 // La recreacion se acepta tal cual cuando pasa la compuerta (producto entero y libre de
@@ -747,7 +748,7 @@ async function faseGenerar(body: any) {
     verificacion: v,
     validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
     revision_escena: valEscena ? valEscena.revision : null,
-    candidata: await comprimirJpeg(candidata, GEN_H, 88),
+    candidata: await comprimirJpeg(valEscena && valEscena.overlay ? valEscena.overlay : candidata, GEN_H, 88),
     escena_vacia: await comprimirJpeg(esc.fondo, GEN_H, 88),
     tiempos,
     costo: costoDe(conteo),
@@ -811,7 +812,7 @@ async function faseRecrear(body: any) {
     verificacion: v,
     validacion_escena: valEscena ? { ok: valEscena.ok, motivo: valEscena.motivo, motivo_prompt: valEscena.motivoPrompt, revisado: valEscena.val } : null,
     revision_escena: valEscena ? valEscena.revision : null,
-    candidata: await comprimirJpeg(candidata, GEN_H, 88),
+    candidata: await comprimirJpeg(valEscena && valEscena.overlay ? valEscena.overlay : candidata, GEN_H, 88),
     tiempos,
     costo: costoDe(conteo),
   });
