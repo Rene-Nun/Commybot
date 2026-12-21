@@ -24,6 +24,7 @@ export type VerificacionFidelidad = {
   ok: boolean;
   fiel: boolean;
   faltas: string[];
+  menores: string[];
   notas: string;
   uso: Uso;
   ms: number;
@@ -131,24 +132,28 @@ export async function analizarFotoProducto(o: { key: string; foto: string; angul
   };
 }
 
-export async function verificarFidelidad(o: { key: string; original: string; generada: string; completa?: boolean; escena?: string }): Promise<VerificacionFidelidad> {
+export async function verificarFidelidad(o: { key: string; original: string; generada: string; completa?: boolean; escena?: string; producto?: string }): Promise<VerificacionFidelidad> {
   const orig = await reducirFoto(o.original);
   const gen = await reducirFoto(o.generada);
   const esc = o.escena ? await reducirFoto(o.escena) : '';
+  const ref = typeof o.producto === 'string' ? o.producto.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
   const lineas = [
     'Comparas la foto original de un producto con una escena generada por IA donde el producto fue recreado. La primera imagen es la foto original que envió el dueño desde su celular; la segunda es la escena generada.',
   ];
   if (esc) {
     lineas.push('La tercera imagen es la escena vacía de la que salió la segunda: es el ambiente sin el producto.');
-    lineas.push('El producto recreado es lo que está en la segunda imagen y no estaba en la tercera. Los objetos que ya están en la tercera y siguen en la segunda son parte del ambiente: no son ingredientes, piezas ni componentes del producto y no cuentan como faltas.');
+    lineas.push('El producto recreado es lo que está en la segunda imagen y no estaba en la tercera. Los objetos que ya están en la tercera y siguen en la segunda son parte del ambiente: no son ingredientes, piezas ni componentes del producto.');
   }
-  lineas.push('Revisa si el producto recreado conserva: (1) los mismos ingredientes o componentes, (2) la misma cantidad de piezas, (3) los mismos colores, (4) el mismo texto de empaque o etiqueta si lo hay.');
+  if (ref) lineas.push('Descripción de la foto original: ' + ref);
+  lineas.push('Decide si el producto de la segunda imagen es el mismo producto de la primera imagen.');
+  lineas.push('Cuentan como falta solo los cambios de identidad o de componentes principales: un ingrediente o componente principal que está en la original y no aparece en la recreación; un ingrediente o componente principal nuevo que no está en la original; un producto distinto, o un cambio en el número de piezas o porciones principales; un empaque o etiqueta con marca o texto distinto.');
+  lineas.push('NO cuentan como falta y van en diferencias_menores: cambios de ángulo, luz, encuadre, estilo de render, textura, grosor o forma fina de un ingrediente, número exacto de láminas o rodajas de un mismo ingrediente, cantidad de detalles pequeños de acabado (semillas, hierbas, polvos o ralladuras finas esparcidas), nivel de detalle o realismo.');
   lineas.push('Ignora el fondo, la luz, el ángulo de cámara y la composición.');
   if (o.completa === false) {
-    lineas.push('La foto original está cortada o tapada: si la recreación muestra partes del producto que en la original no se ven, es una falta.');
+    lineas.push('La foto original está cortada o tapada: si la recreación muestra partes principales del producto que en la original no se ven, es una falta.');
   }
-  lineas.push('Devuelve SOLO JSON: {"fiel":true,"faltas":["..."],"notas":"..."}');
-  lineas.push('fiel es true solo si no hay diferencias notables en esos cuatro puntos. faltas lista cada diferencia concreta; vacío si es fiel.');
+  lineas.push('Devuelve SOLO JSON: {"mismo_producto":true|false,"faltan":["..."],"sobran":["..."],"etiqueta_ok":true|false|null,"diferencias_menores":["..."],"notas":"..."}');
+  lineas.push('faltan: componentes principales de la original que faltan en la recreación. sobran: componentes principales nuevos de la recreación. etiqueta_ok: true si el empaque conserva la misma marca y el texto principal, false si cambió, null si no hay empaque. mismo_producto: true si es el mismo producto aunque haya diferencias menores. notas: resumen breve.');
   const texto = lineas.join('\n');
   const contenido: unknown[] = [
     { type: 'image_url', image_url: { url: orig } },
@@ -158,13 +163,25 @@ export async function verificarFidelidad(o: { key: string; original: string; gen
   contenido.push({ type: 'text', text: texto });
   const r = await preguntar(o.key, contenido, 600);
   const obj = r.obj || {};
-  const fiel = obj.fiel === true || obj.fiel === 'true';
-  const faltas = Array.isArray(obj.faltas) ? obj.faltas.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 6) : [];
+  const lista = (x: unknown) => Array.isArray(x) ? x.map((v) => typeof v === 'string' ? v : v && typeof v === 'object' ? String((v as any).nombre || (v as any).componente || (v as any).detalle || '') : '').filter((v) => !!v.trim()).map((v) => v.replace(/\s+/g, ' ').trim()).slice(0, 6) : [];
+  const faltan = lista(obj.faltan);
+  const sobran = lista(obj.sobran);
+  const menores = lista(obj.diferencias_menores);
+  const etiquetaMal = obj.etiqueta_ok === false || obj.etiqueta_ok === 'false';
+  const mismoRaw = obj.mismo_producto;
+  const mismo = mismoRaw === true || mismoRaw === 'true' ? true : mismoRaw === false || mismoRaw === 'false' ? false : obj.fiel === true || obj.fiel === 'true';
+  const faltas = [...faltan.map((x) => 'falta: ' + x), ...sobran.map((x) => 'sobra: ' + x)];
+  if (etiquetaMal) faltas.push('la etiqueta o el empaque cambió');
+  if (!!r.obj && !mismo && !faltas.length) faltas.push('el producto recreado no es el mismo producto');
+  const fiel = mismo && faltas.length === 0;
+  const notasRaw = typeof obj.notas === 'string' ? obj.notas.replace(/\s+/g, ' ').trim() : '';
+  const notas = (notasRaw + (menores.length ? (notasRaw ? ' ' : '') + 'Diferencias menores: ' + menores.join('; ') : '')).slice(0, 300);
   return {
     ok: !!r.obj,
     fiel: !!r.obj && fiel,
-    faltas,
-    notas: typeof obj.notas === 'string' ? obj.notas.replace(/\s+/g, ' ').trim().slice(0, 300) : '',
+    faltas: faltas.slice(0, 6),
+    menores,
+    notas,
     uso: r.uso,
     ms: r.ms,
   };
