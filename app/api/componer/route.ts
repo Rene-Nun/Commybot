@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, validarEscena, reboxProducto, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia } from '@/lib/foto-producto';
+import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia, medirProducto } from '@/lib/foto-producto';
 import { conceptos, ultimoDiagnosticoDirector } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -237,19 +237,16 @@ function entradaMedida(body: any, pieza: any): EntradaMedida {
   };
 }
 
-async function validarEscenaContrato(
-  foto: string,
-  L: Layout,
-  vacia: boolean,
-  producto: string | undefined,
-  ambiente: string,
-  medida: EntradaMedida,
-  tiempos: Record<string, number>,
-  conteo: Conteo
-): Promise<RevisionEscena> {
-  // El contraste lo decide el propio renderLayout: se compone de prueba con esta imagen y se
-  // lee su reporte. De ahi salen tambien las cajas reales de los textos y el logo, que son las
-  // zonas que la vision marca en rojo para revisar la recreacion.
+type ContrasteEscena = {
+  zonasTexto: ZonaCaja[];
+  velos: string[];
+  textos: RevisionTexto[];
+  logo: RevisionEscena['revision']['logo'];
+  fallos: string[];
+  ok: boolean;
+};
+
+async function medirEscena(L: Layout, foto: string, medida: EntradaMedida, tiempos: Record<string, number>): Promise<ContrasteEscena> {
   const tm = Date.now();
   let velos: string[] = [];
   let textosRev: RevisionTexto[] = [];
@@ -311,13 +308,29 @@ async function validarEscenaContrato(
   }
   tiempos.medicion_ms = (tiempos.medicion_ms || 0) + (Date.now() - tm);
 
+  return { zonasTexto, velos, textos: textosRev, logo: logoRev, fallos: fallosRender, ok: renderOk };
+}
+
+async function validarEscenaContrato(
+  foto: string,
+  L: Layout,
+  vacia: boolean,
+  producto: string | undefined,
+  ambiente: string,
+  medida: EntradaMedida,
+  tiempos: Record<string, number>,
+  conteo: Conteo
+): Promise<RevisionEscena> {
+  // El contraste lo decide el propio renderLayout: se compone de prueba con esta imagen y se
+  // lee su reporte. De ahi salen tambien las cajas reales de los textos y el logo.
+  const r = await medirEscena(L, foto, medida, tiempos);
   const t = Date.now();
   const v = await validarEscena({
     key: DASHSCOPE_API_KEY,
     foto,
     zonaProducto: aCuadroGenerado(L, L.zonas.producto),
     zonasLibres: (L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(L, z)),
-    zonasTexto: zonasTexto.map((z) => aCuadroGenerado(L, z)),
+    zonasTexto: r.zonasTexto.map((z) => aCuadroGenerado(L, z)),
     vacia,
     producto,
     ambiente,
@@ -328,7 +341,7 @@ async function validarEscenaContrato(
   // La vision decide la estructura: una sola toma; en la escena vacia la zona del producto
   // despejada; en la recreacion el producto entero y sin invadir las zonas de texto y logo.
   const sem = v.ok && v.lienzo && v.zona_producto;
-  const ok = sem && renderOk;
+  const ok = sem && r.ok;
   if (v.ok && !ok) {
     const partes: string[] = [];
     if (!v.lienzo) partes.push('no llena el cuadro');
@@ -340,7 +353,7 @@ async function validarEscenaContrato(
         if (v.producto_completo !== false && v.libre_zonas !== false) partes.push('producto fuera de su lugar');
       }
     }
-    if (!renderOk) partes.push('contraste: ' + (fallosRender.join(', ') || 'sin medicion'));
+    if (!r.ok) partes.push('contraste: ' + (r.fallos.join(', ') || 'sin medicion'));
     v.motivo = ((v.motivo ? v.motivo + ' ' : '') + '(' + partes.join('; ') + ')').slice(0, 300);
   }
   const motivo = ok ? '' : (v.ok ? v.motivo || 'sin motivo' : 'sin respuesta de la revisión');
@@ -366,8 +379,60 @@ async function validarEscenaContrato(
     }
     motivoPrompt = mp.join('; ').slice(0, 300);
   }
-  const revision = { velos, textos: textosRev, logo: logoRev, fallos: fallosRender, ok: renderOk };
+  const revision = { velos: r.velos, textos: r.textos, logo: r.logo, fallos: r.fallos, ok: r.ok };
   return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, revision };
+}
+
+// Compuerta de la recreacion: no le pregunta a la vision. Compara la recreacion contra la
+// escena vacia de la que salio, localiza ahi el producto por diferencia y revisa con esa
+// silueta que quede entero dentro del cuadro y que no invada las cajas reales de los textos y
+// el logo. El contraste sale del mismo render de prueba que usa la escena vacia.
+async function validarRecreacion(
+  candidata: string,
+  escena: string,
+  L: Layout,
+  medida: EntradaMedida,
+  tiempos: Record<string, number>
+): Promise<RevisionEscena> {
+  const r = await medirEscena(L, candidata, medida, tiempos);
+  const t = Date.now();
+  const m = await medirProducto(candidata, escena, r.zonasTexto.map((z) => aCuadroGenerado(L, z)));
+  tiempos.medicion_ms = (tiempos.medicion_ms || 0) + (Date.now() - t);
+  const completo = m.ok && m.completo;
+  const libre = m.ok && m.libre;
+  const sem = m.ok && completo && libre;
+  const ok = sem && r.ok;
+  const partes: string[] = [];
+  if (!m.ok) partes.push(m.motivo || 'no se pudo medir el producto en la recreación');
+  else {
+    if (!completo) partes.push('producto cortado por el borde del cuadro');
+    if (!libre) partes.push('producto sobre la zona de texto o logo');
+  }
+  if (!r.ok) partes.push('contraste: ' + (r.fallos.join(', ') || 'sin medicion'));
+  const motivo = ok ? '' : (partes.join('; ') || 'sin motivo');
+  let motivoPrompt = '';
+  if (!ok) {
+    const mp: string[] = [];
+    if (!m.ok) mp.push('el producto se ve completo y libre de las zonas de texto y logo');
+    else {
+      if (!completo) mp.push('el producto se ve completo dentro del cuadro, sin tocar los bordes');
+      if (!libre) mp.push('el producto queda libre de las zonas de texto y logo');
+    }
+    motivoPrompt = mp.join('; ').slice(0, 300);
+  }
+  const val: ValidacionEscena = {
+    ok: m.ok,
+    lienzo: true,
+    zona_producto: sem,
+    producto_completo: completo,
+    libre_zonas: libre,
+    caja: m.caja,
+    motivo: m.motivo,
+    uso: { prompt_tokens: 0, completion_tokens: 0 },
+    ms: m.ms,
+  };
+  const revision = { velos: r.velos, textos: r.textos, logo: r.logo, fallos: r.fallos, ok: r.ok };
+  return { ok, sem, val, motivo, motivoPrompt, revision };
 }
 
 // La recreacion se acepta tal cual cuando pasa la compuerta (producto entero y libre de
@@ -667,7 +732,7 @@ async function faseGenerar(body: any) {
 
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
-    valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
+    valEscena = await validarRecreacion(candidata, esc.fondo, L, medida, tiempos);
     const enc = reencuadrarYValidar(candidata, valEscena);
     if (enc.ok && enc.foto && enc.revision) {
       return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
@@ -731,7 +796,7 @@ async function faseRecrear(body: any) {
 
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
-    valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
+    valEscena = await validarRecreacion(candidata, escena, L, medida, tiempos);
     const enc = reencuadrarYValidar(candidata, valEscena);
     if (enc.ok && enc.foto && enc.revision) {
       return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
