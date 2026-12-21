@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, validarEscena, reboxProducto, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia, encuadrarProducto, integrarProducto } from '@/lib/foto-producto';
+import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia } from '@/lib/foto-producto';
 import { conceptos, ultimoDiagnosticoDirector } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -247,29 +247,16 @@ async function validarEscenaContrato(
   tiempos: Record<string, number>,
   conteo: Conteo
 ): Promise<RevisionEscena> {
-  const t = Date.now();
-  const v = await validarEscena({
-    key: DASHSCOPE_API_KEY,
-    foto,
-    zonaProducto: aCuadroGenerado(L, L.zonas.producto),
-    zonasLibres: (L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(L, z)),
-    vacia,
-    producto,
-    ambiente,
-  });
-  tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - t);
-  if (v.ok) contarUsoVL(conteo, v.uso);
-
-  // La vision decide la estructura (una sola toma, producto en su zona, zona despejada).
   // El contraste lo decide el propio renderLayout: se compone de prueba con esta imagen y se
-  // lee su reporte. Si el texto o el logo alcanzan su umbral (con color neutro o con velo) la
-  // escena pasa; solo un fallo de contraste del reporte la rechaza.
+  // lee su reporte. De ahi salen tambien las cajas reales de los textos y el logo, que son las
+  // zonas que la vision marca en rojo para revisar la recreacion.
   const tm = Date.now();
   let velos: string[] = [];
   let textosRev: RevisionTexto[] = [];
   let logoRev: RevisionEscena['revision']['logo'] = null;
   let fallosRender: string[] = [];
   let renderOk = false;
+  const zonasTexto: ZonaCaja[] = [];
   try {
     const out = await renderLayout({
       layout: L,
@@ -287,6 +274,14 @@ async function validarEscenaContrato(
     const rep = out.reporte;
     textosRev = rep.textos.map((m) => ({ id: m.id, contraste: m.contraste, umbral: m.umbral, color: m.color, velo: m.velo }));
     for (const m of rep.textos) {
+      if (m.caja && m.caja.w > 0 && m.caja.h > 0) {
+        zonasTexto.push({
+          x: (m.caja.x / L.lienzo.ancho) * 100,
+          y: (m.caja.y / L.lienzo.alto) * 100,
+          w: (m.caja.w / L.lienzo.ancho) * 100,
+          h: (m.caja.h / L.lienzo.alto) * 100,
+        });
+      }
       if (!m.velo) continue;
       const z = L.zonas.textos[m.id];
       const forzado = !!(z && z.velo && !z.velo.solo_si_contraste_bajo);
@@ -295,6 +290,14 @@ async function validarEscenaContrato(
     logoRev = rep.logo
       ? { version: rep.logo.version, contraste: rep.logo.contraste, umbral: rep.logo.umbral, velo: !!rep.logo.velo }
       : null;
+    if (rep.logo && rep.logo.presente && rep.logo.w > 0 && rep.logo.h > 0) {
+      zonasTexto.push({
+        x: (rep.logo.x / L.lienzo.ancho) * 100,
+        y: (rep.logo.y / L.lienzo.alto) * 100,
+        w: (rep.logo.w / L.lienzo.ancho) * 100,
+        h: (rep.logo.h / L.lienzo.alto) * 100,
+      });
+    }
     if (rep.logo && rep.logo.velo) velos.push('logo');
     // La compuerta de imagen solo juzga el contraste (lo que depende de la escena). Otros
     // fallos del reporte (largo de un texto, etc.) se arreglan en su propio paso.
@@ -308,18 +311,41 @@ async function validarEscenaContrato(
   }
   tiempos.medicion_ms = (tiempos.medicion_ms || 0) + (Date.now() - tm);
 
+  const t = Date.now();
+  const v = await validarEscena({
+    key: DASHSCOPE_API_KEY,
+    foto,
+    zonaProducto: aCuadroGenerado(L, L.zonas.producto),
+    zonasLibres: (L.contrato_foto?.zonas_libres || []).map((z) => aCuadroGenerado(L, z)),
+    zonasTexto: zonasTexto.map((z) => aCuadroGenerado(L, z)),
+    vacia,
+    producto,
+    ambiente,
+  });
+  tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - t);
+  if (v.ok) contarUsoVL(conteo, v.uso);
+
+  // La vision decide la estructura: una sola toma; en la escena vacia la zona del producto
+  // despejada; en la recreacion el producto entero y sin invadir las zonas de texto y logo.
   const sem = v.ok && v.lienzo && v.zona_producto;
   const ok = sem && renderOk;
   if (v.ok && !ok) {
     const partes: string[] = [];
     if (!v.lienzo) partes.push('no llena el cuadro');
-    if (!v.zona_producto) partes.push(vacia ? 'zona del producto no despejada' : 'producto fuera de su zona');
+    if (!v.zona_producto) {
+      if (vacia) partes.push('zona del producto no despejada');
+      else {
+        if (v.producto_completo === false) partes.push('producto incompleto');
+        if (v.libre_zonas === false) partes.push('producto sobre zona de texto o logo');
+        if (v.producto_completo !== false && v.libre_zonas !== false) partes.push('producto fuera de su lugar');
+      }
+    }
     if (!renderOk) partes.push('contraste: ' + (fallosRender.join(', ') || 'sin medicion'));
     v.motivo = ((v.motivo ? v.motivo + ' ' : '') + '(' + partes.join('; ') + ')').slice(0, 300);
   }
   const motivo = ok ? '' : (v.ok ? v.motivo || 'sin motivo' : 'sin respuesta de la revisión');
-  // Al reintento de escena solo va lo que depende de la imagen (encuadre y zona). El
-  // contraste no se pide al generador: lo resuelve el render con color o velo.
+  // Al reintento de escena solo va lo que depende de la imagen. El contraste no se pide al
+  // generador: lo resuelve el render con color o velo.
   let motivoPrompt = '';
   if (!ok) {
     const mp: string[] = [];
@@ -328,7 +354,14 @@ async function validarEscenaContrato(
       if (!v.lienzo) mp.push('la imagen es una sola toma continua que llena todo el cuadro, sin franjas ni bloques');
       if (!v.zona_producto) {
         const obs = String(v.motivo || '').replace(/\s+/g, ' ').trim();
-        mp.push(vacia ? ('la zona del producto debe verse como superficie de mesa vacía y despejada' + (obs ? '; en el intento anterior: ' + obs : '')) : 'el producto se ve completo y dentro de su zona');
+        if (vacia) mp.push('la zona del producto debe verse como superficie de mesa vacía y despejada' + (obs ? '; en el intento anterior: ' + obs : ''));
+        else {
+          let falta = 'el producto se ve completo y libre de las zonas de texto y logo';
+          if (v.producto_completo === false && v.libre_zonas === false) falta = 'el producto se ve completo dentro del cuadro y queda libre de las zonas de texto y logo';
+          else if (v.producto_completo === false) falta = 'el producto se ve completo dentro del cuadro';
+          else if (v.libre_zonas === false) falta = 'el producto queda libre de las zonas de texto y logo';
+          mp.push(falta + (obs ? '; en el intento anterior: ' + obs : ''));
+        }
       }
     }
     motivoPrompt = mp.join('; ').slice(0, 300);
@@ -337,65 +370,14 @@ async function validarEscenaContrato(
   return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, revision };
 }
 
-// Mide la caja real del producto dentro de la recreacion. La vision de la compuerta puede
-// devolverla; si no, se pide con la caja de la zona como pista (reboxProducto).
-async function medirCajaProducto(
+// La recreacion se acepta tal cual cuando pasa la compuerta (producto entero y libre de
+// las zonas de texto y logo). No se recorta ni se recompone la toma.
+function reencuadrarYValidar(
   candidata: string,
-  L: Layout,
-  val: RevisionEscena | null,
-  tiempos: Record<string, number>,
-  conteo: Conteo
-): Promise<[number, number, number, number] | null> {
-  if (val && val.val && val.val.caja) return val.val.caja;
-  const z = aCuadroGenerado(L, L.zonas.producto);
-  const t = Date.now();
-  const rb = await reboxProducto({ key: DASHSCOPE_API_KEY, foto: candidata, caja: [z.x, z.y, z.w, z.h] });
-  tiempos.reencuadre_ms = (tiempos.reencuadre_ms || 0) + (Date.now() - t);
-  if (rb.ok) contarUsoVL(conteo, rb.uso);
-  return rb.caja;
-}
-
-// Reencuadre del motor: si la recreacion fiel no entra en la zona, primero se recorta y escala
-// la toma usando la caja medida por la vision. Si el producto es mas grande que la zona (no cabe
-// con solo acercar), se extrae el producto recreado de la candidata (ya tiene la luz y la
-// perspectiva de la escena) y se compone sobre la escena vacia en su zona exacta; luego se
-// vuelve a validar. El modelo de imagen no tiene que acertar el encuadre.
-async function reencuadrarYValidar(
-  candidata: string,
-  val: RevisionEscena | null,
-  L: Layout,
-  desc: string,
-  ambiente: string,
-  medida: EntradaMedida,
-  tiempos: Record<string, number>,
-  conteo: Conteo,
-  escenaVacia: string
-): Promise<{ ok: boolean; foto: string | null; revision: RevisionEscena['revision'] | null; val: RevisionEscena | null; via?: string }> {
+  val: RevisionEscena | null
+): { ok: boolean; foto: string | null; revision: RevisionEscena['revision'] | null; val: RevisionEscena | null } {
   if (!val) return { ok: false, foto: null, revision: null, val: null };
-  if (val.ok) return { ok: true, foto: candidata, revision: val.revision, val, via: 'directa' };
-  const zona = aCuadroGenerado(L, L.zonas.producto);
-  const caja = await medirCajaProducto(candidata, L, val, tiempos, conteo);
-  if (caja && val.val) val.val.caja = caja;
-  if (caja) {
-    const t = Date.now();
-    const enc = await encuadrarProducto(candidata, caja, zona);
-    tiempos.reencuadre_ms = (tiempos.reencuadre_ms || 0) + (Date.now() - t);
-    if (enc) {
-      const v2 = await validarEscenaContrato(enc.foto, L, false, desc, ambiente, medida, tiempos, conteo);
-      if (v2.ok) return { ok: true, foto: enc.foto, revision: v2.revision, val: v2, via: 'reencuadre' };
-      val = v2;
-    }
-  }
-  if (escenaVacia) {
-    const ti = Date.now();
-    const integ = await integrarProducto(candidata, escenaVacia, caja, zona);
-    tiempos.integracion_ms = (tiempos.integracion_ms || 0) + (Date.now() - ti);
-    if (integ) {
-      const v3 = await validarEscenaContrato(integ.foto, L, false, desc, ambiente, medida, tiempos, conteo);
-      if (v3.ok) return { ok: true, foto: integ.foto, revision: v3.revision, val: v3, via: 'integrada' };
-      val = v3;
-    }
-  }
+  if (val.ok) return { ok: true, foto: candidata, revision: val.revision, val };
   return { ok: false, foto: null, revision: null, val };
 }
 
@@ -686,9 +668,9 @@ async function faseGenerar(body: any) {
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
-    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo, esc.fondo);
+    const enc = reencuadrarYValidar(candidata, valEscena);
     if (enc.ok && enc.foto && enc.revision) {
-      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena, via: enc.via }, tiempos, conteo, t0);
+      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
     }
     if (enc.val) valEscena = enc.val;
   }
@@ -750,9 +732,9 @@ async function faseRecrear(body: any) {
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
-    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo, escena);
+    const enc = reencuadrarYValidar(candidata, valEscena);
     if (enc.ok && enc.foto && enc.revision) {
-      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena, via: enc.via }, tiempos, conteo, t0);
+      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
     }
     if (enc.val) valEscena = enc.val;
   }
@@ -812,7 +794,7 @@ async function componer(
   L: Layout,
   pieza: any,
   escenaFinal: string,
-  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; aviso_escena?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null; revision?: RevisionEscena['revision'] | null; via?: string },
+  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; aviso_escena?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null; revision?: RevisionEscena['revision'] | null },
   tiempos: Record<string, number>,
   conteo: Conteo,
   t0: number
@@ -839,7 +821,6 @@ async function componer(
     pieza: { layout: pieza.layout, nombre: pieza.nombre, motivo: pieza.motivo, validos: pieza.validos, textos: pieza.textos, fallos: pieza.fallos },
     analisis: body.analisis || null,
     ruta: extra.ruta,
-    ...(extra.via ? { encuadre_via: extra.via } : {}),
     intentos_recreacion: extra.intentos,
     verificacion: extra.verificacion,
     ...(extra.aviso ? { aviso: extra.aviso } : {}),

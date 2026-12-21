@@ -168,6 +168,8 @@ export type ValidacionEscena = {
   ok: boolean;
   lienzo: boolean;
   zona_producto: boolean;
+  producto_completo?: boolean;
+  libre_zonas?: boolean;
   caja: [number, number, number, number] | null;
   motivo: string;
   uso: Uso;
@@ -184,52 +186,72 @@ export async function validarEscena(o: {
   foto: string;
   zonaProducto: { x: number; y: number; w: number; h: number };
   zonasLibres?: { x: number; y: number; w: number; h: number }[];
+  zonasTexto?: { x: number; y: number; w: number; h: number }[];
   vacia: boolean;
   producto?: string;
   ambiente?: string;
 }): Promise<ValidacionEscena> {
   const foto = await reducirFoto(o.foto);
   const zp = o.zonaProducto;
-  const marcada = await marcarCaja(foto, [zp.x, zp.y, zp.w, zp.h]);
-  const lineas: string[] = [];
-  lineas.push('Revisas la foto de un anuncio. Tiene un rectángulo rojo dibujado que marca la zona del producto.');
+  const cajas: [number, number, number, number][] = [];
   if (o.vacia) {
-    lineas.push('zona_producto: true si DENTRO del rectángulo rojo solo se ve la superficie de la mesa (madera, mantel o textura continua), sin objetos, sin platos y sin comida. Los objetos que estén FUERA del rectángulo no cuentan.');
+    cajas.push([zp.x, zp.y, zp.w, zp.h]);
   } else {
-    lineas.push('zona_producto: true si el producto' + (o.producto ? ' (' + o.producto + ')' : '') + ' se ve completo y DENTRO del rectángulo rojo, aunque toque sus bordes; false si queda fuera del rectángulo, si se ve gigante ocupando casi todo el cuadro o si no aparece.');
-    lineas.push('caja: rectángulo [x,y,ancho,alto] en porcentaje del ancho y alto de la foto que encierra todo el producto' + (o.producto ? ' (' + o.producto + ')' : '') + ' con su plato y guarnición; null si el producto no aparece.');
+    for (const z of o.zonasTexto || []) cajas.push([z.x, z.y, z.w, z.h]);
+    if (!cajas.length) cajas.push([zp.x, zp.y, zp.w, zp.h]);
   }
-  lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
-  lineas.push('Devuelve SOLO JSON: {"lienzo":true|false,"zona_producto":true|false,"caja":[x,y,w,h]|null,"motivo":"..."}');
+  const marcada = await marcarCajas(foto, cajas);
+  const lineas: string[] = [];
+  const desc = o.producto ? ' (' + o.producto + ')' : '';
+  if (o.vacia) {
+    lineas.push('Revisas la foto de un anuncio. Tiene un rectángulo rojo dibujado que marca la zona del producto.');
+    lineas.push('zona_producto: true si DENTRO del rectángulo rojo solo se ve la superficie de la mesa (madera, mantel o textura continua), sin objetos, sin platos y sin comida. Los objetos que estén FUERA del rectángulo no cuentan.');
+    lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
+    lineas.push('Devuelve SOLO JSON: {"lienzo":true|false,"zona_producto":true|false,"caja":[x,y,w,h]|null,"motivo":"..."}');
+    lineas.push('caja: rectángulo [x,y,ancho,alto] en porcentaje del ancho y alto de la foto que encierra todo el producto; null si no hay producto.');
+  } else {
+    lineas.push('Revisas la foto de un anuncio. Tiene rectángulos rojos dibujados sobre las zonas reservadas para el texto y el logo del anuncio.');
+    lineas.push('producto_completo: true si el producto' + desc + ' se ve entero dentro del cuadro, aunque toque los bordes o quede junto a ellos; false si alguna parte del producto, su plato o su guarnición queda cortada por un borde, tapada o no aparece.');
+    lineas.push('libre_de_zonas: true si el producto' + desc + ' con su plato y guarnición queda completamente FUERA de todos los rectángulos rojos; false si alguna parte del producto, su plato o su guarnición cae dentro o cruza un rectángulo rojo.');
+    lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
+    lineas.push('Devuelve SOLO JSON: {"lienzo":true|false,"producto_completo":true|false,"libre_de_zonas":true|false,"motivo":"..."}');
+  }
   lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
   const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: marcada } }, { type: 'text', text: lineas.join('\n') }], 220);
   const obj = r.obj || {};
   const si = (x: unknown) => x === true || x === 'true';
-  let caja: [number, number, number, number] | null = null;
-  if (!o.vacia && Array.isArray(obj.caja) && obj.caja.length === 4) {
-    const n = (obj.caja as unknown[]).map(Number);
-    if (n.every((v) => Number.isFinite(v))) {
-      const x = Math.max(0, Math.min(100, n[0]));
-      const y = Math.max(0, Math.min(100, n[1]));
-      const w = Math.max(1, Math.min(100 - x, n[2]));
-      const h = Math.max(1, Math.min(100 - y, n[3]));
-      if (w > 1 && h > 1) caja = [x, y, w, h];
+  const motivo = typeof obj.motivo === 'string' ? obj.motivo.replace(/\s+/g, ' ').trim().slice(0, 240) : '';
+  if (o.vacia) {
+    let caja: [number, number, number, number] | null = null;
+    if (Array.isArray(obj.caja) && obj.caja.length === 4) {
+      const n = (obj.caja as unknown[]).map(Number);
+      if (n.every((v) => Number.isFinite(v))) {
+        const x = Math.max(0, Math.min(100, n[0]));
+        const y = Math.max(0, Math.min(100, n[1]));
+        const w = Math.max(1, Math.min(100 - x, n[2]));
+        const h = Math.max(1, Math.min(100 - y, n[3]));
+        if (w > 1 && h > 1) caja = [x, y, w, h];
+      }
     }
+    return { ok: !!r.obj, lienzo: si(obj.lienzo), zona_producto: si(obj.zona_producto), caja, motivo, uso: r.uso, ms: r.ms };
   }
+  const pc = si(obj.producto_completo);
+  const lz = si(obj.libre_de_zonas);
   return {
     ok: !!r.obj,
     lienzo: si(obj.lienzo),
-    zona_producto: si(obj.zona_producto),
-    caja,
-    motivo: typeof obj.motivo === 'string' ? obj.motivo.replace(/\s+/g, ' ').trim().slice(0, 240) : '',
+    zona_producto: pc && lz,
+    producto_completo: pc,
+    libre_zonas: lz,
+    caja: null,
+    motivo,
     uso: r.uso,
     ms: r.ms,
   };
 }
 
-
-// Pone la caja marcada en rojo sobre la foto para que la vision la vea.
-async function marcarCaja(dataUrl: string, caja: [number, number, number, number]): Promise<string> {
+// Pone las cajas marcadas en rojo sobre la foto para que la vision las vea.
+async function marcarCajas(dataUrl: string, cajas: [number, number, number, number][]): Promise<string> {
   try {
     const b64 = dataUrl.includes(';base64,') ? dataUrl.split(';base64,')[1] : dataUrl;
     const img = await loadImage(Buffer.from(b64, 'base64'));
@@ -242,11 +264,17 @@ async function marcarCaja(dataUrl: string, caja: [number, number, number, number
     ctx.drawImage(img, 0, 0, w, h);
     ctx.strokeStyle = '#FF0000';
     ctx.lineWidth = Math.max(4, Math.round(w * 0.012));
-    ctx.strokeRect((caja[0] / 100) * w, (caja[1] / 100) * h, (caja[2] / 100) * w, (caja[3] / 100) * h);
+    for (const caja of cajas) {
+      ctx.strokeRect((caja[0] / 100) * w, (caja[1] / 100) * h, (caja[2] / 100) * w, (caja[3] / 100) * h);
+    }
     return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 90).toString('base64');
   } catch {
     return dataUrl;
   }
+}
+
+async function marcarCaja(dataUrl: string, caja: [number, number, number, number]): Promise<string> {
+  return marcarCajas(dataUrl, [caja]);
 }
 
 // Revisa una caja de producto que toca el borde del cuadro (aunque el analisis diga completo) y
