@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { LAYOUTS, renderLayout, anguloCompatible, type Layout, type ZonaCaja } from '@/lib/layout';
 import { generarImagen, MODELO_IMAGEN } from '@/lib/qwen-imagen';
 import { analizarFotoProducto, verificarFidelidad, validarEscena, reboxProducto, type AnalisisFoto, type VerificacionFidelidad, type ValidacionEscena, type Uso } from '@/lib/vision-producto';
-import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia, encuadrarProducto } from '@/lib/foto-producto';
+import { recortarYMejorar, cajaEnRecorte, recortarContorno, comprimirJpeg, componerGuia, encuadrarProducto, integrarProducto } from '@/lib/foto-producto';
 import { conceptos, ultimoDiagnosticoDirector } from '@/lib/director-arte';
 
 export const runtime = 'nodejs';
@@ -337,9 +337,29 @@ async function validarEscenaContrato(
   return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, revision };
 }
 
-// Reencuadre del motor: si la recreacion fiel no entra en la zona (o entra chica), se recorta y
-// escala la toma usando la caja que midio la vision para dejar el producto centrado y del tamaño
-// de la zona, y se vuelve a validar. El modelo de imagen no tiene que acertar el encuadre.
+// Mide la caja real del producto dentro de la recreacion. La vision de la compuerta puede
+// devolverla; si no, se pide con la caja de la zona como pista (reboxProducto).
+async function medirCajaProducto(
+  candidata: string,
+  L: Layout,
+  val: RevisionEscena | null,
+  tiempos: Record<string, number>,
+  conteo: Conteo
+): Promise<[number, number, number, number] | null> {
+  if (val && val.val && val.val.caja) return val.val.caja;
+  const z = aCuadroGenerado(L, L.zonas.producto);
+  const t = Date.now();
+  const rb = await reboxProducto({ key: DASHSCOPE_API_KEY, foto: candidata, caja: [z.x, z.y, z.w, z.h] });
+  tiempos.reencuadre_ms = (tiempos.reencuadre_ms || 0) + (Date.now() - t);
+  if (rb.ok) contarUsoVL(conteo, rb.uso);
+  return rb.caja;
+}
+
+// Reencuadre del motor: si la recreacion fiel no entra en la zona, primero se recorta y escala
+// la toma usando la caja medida por la vision. Si el producto es mas grande que la zona (no cabe
+// con solo acercar), se extrae el producto recreado de la candidata (ya tiene la luz y la
+// perspectiva de la escena) y se compone sobre la escena vacia en su zona exacta; luego se
+// vuelve a validar. El modelo de imagen no tiene que acertar el encuadre.
 async function reencuadrarYValidar(
   candidata: string,
   val: RevisionEscena | null,
@@ -348,22 +368,34 @@ async function reencuadrarYValidar(
   ambiente: string,
   medida: EntradaMedida,
   tiempos: Record<string, number>,
-  conteo: Conteo
-): Promise<{ ok: boolean; foto: string | null; revision: RevisionEscena['revision'] | null; val: RevisionEscena | null }> {
+  conteo: Conteo,
+  escenaVacia: string
+): Promise<{ ok: boolean; foto: string | null; revision: RevisionEscena['revision'] | null; val: RevisionEscena | null; via?: string }> {
   if (!val) return { ok: false, foto: null, revision: null, val: null };
-  const base = val.ok ? candidata : null;
-  if (val.val && val.val.caja) {
+  if (val.ok) return { ok: true, foto: candidata, revision: val.revision, val, via: 'directa' };
+  const zona = aCuadroGenerado(L, L.zonas.producto);
+  const caja = await medirCajaProducto(candidata, L, val, tiempos, conteo);
+  if (caja && val.val) val.val.caja = caja;
+  if (caja) {
     const t = Date.now();
-    const enc = await encuadrarProducto(candidata, val.val.caja, aCuadroGenerado(L, L.zonas.producto));
+    const enc = await encuadrarProducto(candidata, caja, zona);
     tiempos.reencuadre_ms = (tiempos.reencuadre_ms || 0) + (Date.now() - t);
     if (enc) {
       const v2 = await validarEscenaContrato(enc.foto, L, false, desc, ambiente, medida, tiempos, conteo);
-      if (v2.ok) return { ok: true, foto: enc.foto, revision: v2.revision, val: v2 };
-      if (base) return { ok: true, foto: base, revision: val.revision, val };
-      return { ok: false, foto: null, revision: null, val: v2 };
+      if (v2.ok) return { ok: true, foto: enc.foto, revision: v2.revision, val: v2, via: 'reencuadre' };
+      val = v2;
     }
   }
-  if (base) return { ok: true, foto: base, revision: val.revision, val };
+  if (escenaVacia) {
+    const ti = Date.now();
+    const integ = await integrarProducto(candidata, escenaVacia, caja, zona);
+    tiempos.integracion_ms = (tiempos.integracion_ms || 0) + (Date.now() - ti);
+    if (integ) {
+      const v3 = await validarEscenaContrato(integ.foto, L, false, desc, ambiente, medida, tiempos, conteo);
+      if (v3.ok) return { ok: true, foto: integ.foto, revision: v3.revision, val: v3, via: 'integrada' };
+      val = v3;
+    }
+  }
   return { ok: false, foto: null, revision: null, val };
 }
 
@@ -654,9 +686,9 @@ async function faseGenerar(body: any) {
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
-    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo);
+    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo, esc.fondo);
     if (enc.ok && enc.foto && enc.revision) {
-      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
+      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: 1, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena, via: enc.via }, tiempos, conteo, t0);
     }
     if (enc.val) valEscena = enc.val;
   }
@@ -718,9 +750,9 @@ async function faseRecrear(body: any) {
   let valEscena: RevisionEscena | null = null;
   if (v.ok && v.fiel) {
     valEscena = await validarEscenaContrato(candidata, L, false, desc, base.fondo, medida, tiempos, conteo);
-    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo);
+    const enc = await reencuadrarYValidar(candidata, valEscena, L, desc, base.fondo, medida, tiempos, conteo, escena);
     if (enc.ok && enc.foto && enc.revision) {
-      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena }, tiempos, conteo, t0);
+      return componer(body, L, pieza, enc.foto, { ruta: 'recreada', intentos: intentosHechos, verificacion: v, fotoCaja: null, revision: enc.revision, aviso_escena: avisoEscena, via: enc.via }, tiempos, conteo, t0);
     }
     if (enc.val) valEscena = enc.val;
   }
@@ -780,7 +812,7 @@ async function componer(
   L: Layout,
   pieza: any,
   escenaFinal: string,
-  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; aviso_escena?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null; revision?: RevisionEscena['revision'] | null },
+  extra: { ruta: string; intentos: number; verificacion: VerificacionFidelidad | null; aviso?: string; aviso_escena?: string; fotoCaja?: [number, number, number, number] | null; fondo?: string | null; revision?: RevisionEscena['revision'] | null; via?: string },
   tiempos: Record<string, number>,
   conteo: Conteo,
   t0: number
@@ -807,6 +839,7 @@ async function componer(
     pieza: { layout: pieza.layout, nombre: pieza.nombre, motivo: pieza.motivo, validos: pieza.validos, textos: pieza.textos, fallos: pieza.fallos },
     analisis: body.analisis || null,
     ruta: extra.ruta,
+    ...(extra.via ? { encuadre_via: extra.via } : {}),
     intentos_recreacion: extra.intentos,
     verificacion: extra.verificacion,
     ...(extra.aviso ? { aviso: extra.aviso } : {}),

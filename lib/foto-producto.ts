@@ -338,18 +338,22 @@ export async function componerGuia(
     const zy = (zona.y / 100) * H;
     const zw = (zona.w / 100) * W;
     const zh = (zona.h / 100) * H;
+    // El recorte del contorno conserva el lienzo completo con transparencia alrededor: se mide
+    // la silueta visible para escalar el producto real y no el lienzo vacio.
+    const sil = await siluetaAlpha(imgProd);
+    const src = sil || { x: 0, y: 0, w: imgProd.width, h: imgProd.height };
     // 70% de la zona: el modelo suele agrandar el producto; con colchon queda dentro del
     // contrato y luego el motor reencuadra la toma al tamaño de la zona.
-    const kp = Math.min(zw / imgProd.width, zh / imgProd.height) * 0.7;
-    const pw = Math.max(1, imgProd.width * kp);
-    const ph = Math.max(1, imgProd.height * kp);
+    const kp = Math.min(zw / src.w, zh / src.h) * 0.7;
+    const pw = Math.max(1, src.w * kp);
+    const ph = Math.max(1, src.h * kp);
     const px = zx + (zw - pw) / 2;
     const py = zy + (zh - ph) / 2;
 
     // El producto pegado con borde suave para que la guia se lea como una sola toma.
     const capa = createCanvas(W, H);
     const lctx = capa.getContext('2d') as any;
-    lctx.drawImage(imgProd, px, py, pw, ph);
+    lctx.drawImage(imgProd, src.x, src.y, src.w, src.h, px, py, pw, ph);
     const smw = 24;
     const smh = Math.max(1, Math.round((smw * H) / W));
     const mask = createCanvas(smw, smh);
@@ -367,6 +371,238 @@ export async function componerGuia(
     return 'data:image/jpeg;base64,' + c.toBuffer('image/jpeg', 88).toString('base64');
   } catch {
     return escena;
+  }
+}
+
+// Caja de la parte visible (opaca) de una imagen con transparencia. Devuelve null si la imagen
+// es opaca de lado a lado.
+async function siluetaAlpha(img: any): Promise<{ x: number; y: number; w: number; h: number } | null> {
+  try {
+    const lado = Math.max(img.width, img.height);
+    const k = lado > 256 ? 256 / lado : 1;
+    const w = Math.max(2, Math.round(img.width * k));
+    const h = Math.max(2, Math.round(img.height * k));
+    const c = createCanvas(w, h);
+    const ctx = c.getContext('2d') as any;
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data as Uint8ClampedArray;
+    let minx = w, miny = h, maxx = -1, maxy = -1, cuenta = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 24) {
+          cuenta++;
+          if (x < minx) minx = x;
+          if (x > maxx) maxx = x;
+          if (y < miny) miny = y;
+          if (y > maxy) maxy = y;
+        }
+      }
+    }
+    if (cuenta < w * h * 0.02 || cuenta > w * h * 0.995) return null;
+    const sx = img.width / w;
+    const sy = img.height / h;
+    return { x: minx * sx, y: miny * sy, w: (maxx - minx + 1) * sx, h: (maxy - miny + 1) * sy };
+  } catch {
+    return null;
+  }
+}
+
+// Rescate por integracion: cuando la recreacion fiel dejo el producto fuera de la zona (o mas
+// grande que ella), se separa el producto recreado de la candidata comparandola con la escena
+// vacia (el producto es lo que cambia) y se pega en la escena vacia dentro de la zona del
+// layout, al tamaño correcto. El producto conserva la luz, la sombra y la perspectiva de la
+// escena generada; no se usa la foto original recortada.
+export async function integrarProducto(
+  candidata: string,
+  escenaVacia: string,
+  cajaPct: Caja | null,
+  zonaPct: { x: number; y: number; w: number; h: number },
+  llenado = 0.94
+): Promise<{ foto: string; caja: Caja } | null> {
+  try {
+    const bA = candidata.includes(';base64,') ? candidata.split(';base64,')[1] : candidata;
+    const bB = escenaVacia.includes(';base64,') ? escenaVacia.split(';base64,')[1] : escenaVacia;
+    const imgA = await loadImage(Buffer.from(bA, 'base64'));
+    const imgB = await loadImage(Buffer.from(bB, 'base64'));
+    const W = imgA.width;
+    const H = imgA.height;
+    const w = 192;
+    const h = Math.max(32, Math.round((w * H) / W));
+    const n = w * h;
+    const pixeles = (img: any): Uint8ClampedArray => {
+      const c = createCanvas(w, h);
+      const ctx = c.getContext('2d') as any;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(img, 0, 0, w, h);
+      return ctx.getImageData(0, 0, w, h).data as Uint8ClampedArray;
+    };
+    const a = pixeles(imgA);
+    const b = pixeles(imgB);
+    const vals: number[] = [];
+    for (let p = 0; p < n; p++) {
+      const i = p * 4;
+      vals.push(Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]));
+    }
+    const orden = vals.slice().sort((x, y) => x - y);
+    const mediana = orden[Math.floor(n * 0.5)];
+    const T = Math.max(70, Math.min(220, mediana * 2.2 + 30));
+    let rx0 = 0, ry0 = 0, rx1 = w - 1, ry1 = h - 1;
+    if (cajaPct) {
+      rx0 = Math.max(0, Math.floor(((cajaPct[0] - 12) / 100) * w));
+      ry0 = Math.max(0, Math.floor(((cajaPct[1] - 12) / 100) * h));
+      rx1 = Math.min(w - 1, Math.ceil(((cajaPct[0] + cajaPct[2] + 12) / 100) * w));
+      ry1 = Math.min(h - 1, Math.ceil(((cajaPct[1] + cajaPct[3] + 12) / 100) * h));
+    }
+    const m = new Uint8Array(n);
+    let cuenta = 0;
+    for (let y = ry0; y <= ry1; y++) {
+      for (let x = rx0; x <= rx1; x++) {
+        const p = y * w + x;
+        if (vals[p] > T) { m[p] = 1; cuenta++; }
+      }
+    }
+    if (cuenta < n * 0.015 || cuenta > n * 0.7) return null;
+    // Cierre morfologico: compacta la silueta y tapa huecos chicos.
+    const dil = new Uint8Array(n);
+    for (let y = 2; y < h - 2; y++) {
+      for (let x = 2; x < w - 2; x++) {
+        const p = y * w + x;
+        if (!m[p]) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) dil[(y + dy) * w + x + dx] = 1;
+      }
+    }
+    const ero = new Uint8Array(n);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const p = y * w + x;
+        if (!dil[p]) continue;
+        let todo = true;
+        for (let dy = -1; dy <= 1 && todo; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dil[(y + dy) * w + x + dx]) { todo = false; break; }
+          }
+        }
+        if (todo) ero[p] = 1;
+      }
+    }
+    const visto = new Uint8Array(n);
+    let mayor: number[] = [];
+    for (let p = 0; p < n; p++) {
+      if (!ero[p] || visto[p]) continue;
+      const comp: number[] = [p];
+      const cola: number[] = [p];
+      visto[p] = 1;
+      let cab = 0;
+      while (cab < cola.length) {
+        const q = cola[cab++];
+        const x = q % w;
+        const y = (q / w) | 0;
+        const vs = [x > 0 ? q - 1 : -1, x < w - 1 ? q + 1 : -1, y > 0 ? q - w : -1, y < h - 1 ? q + w : -1];
+        for (const t of vs) {
+          if (t < 0 || !ero[t] || visto[t]) continue;
+          visto[t] = 1;
+          comp.push(t);
+          cola.push(t);
+        }
+      }
+      if (comp.length > mayor.length) mayor = comp;
+    }
+    if (mayor.length < n * 0.015) return null;
+    // Rellenar huecos internos: lo que no se alcanza desde el borde es parte del producto.
+    const marca = new Uint8Array(n);
+    for (const p of mayor) marca[p] = 1;
+    const fuera = new Uint8Array(n);
+    const cola2: number[] = [];
+    const push = (p: number) => { if (!marca[p] && !fuera[p]) { fuera[p] = 1; cola2.push(p); } };
+    for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+    let cab2 = 0;
+    while (cab2 < cola2.length) {
+      const q = cola2[cab2++];
+      const x = q % w;
+      const y = (q / w) | 0;
+      if (x > 0) push(q - 1);
+      if (x < w - 1) push(q + 1);
+      if (y > 0) push(q - w);
+      if (y < h - 1) push(q + w);
+    }
+    let minx = w, miny = h, maxx = -1, maxy = -1;
+    for (let p = 0; p < n; p++) {
+      if (fuera[p]) { marca[p] = 0; continue; }
+      marca[p] = 1;
+      const x = p % w;
+      const y = (p / w) | 0;
+      if (x < minx) minx = x;
+      if (x > maxx) maxx = x;
+      if (y < miny) miny = y;
+      if (y > maxy) maxy = y;
+    }
+    if (maxx < minx || maxy < miny) return null;
+    const bwPx = maxx - minx + 1;
+    const bhPx = maxy - miny + 1;
+    const caja: Caja = [
+      Math.round((minx / w) * 1000) / 10,
+      Math.round((miny / h) * 1000) / 10,
+      Math.round((bwPx / w) * 1000) / 10,
+      Math.round((bhPx / h) * 1000) / 10,
+    ];
+    if (cajaPct) {
+      const cx = (caja[0] + caja[2] / 2) / 100;
+      const cy = (caja[1] + caja[3] / 2) / 100;
+      const cxp = (cajaPct[0] + cajaPct[2] / 2) / 100;
+      const cyp = (cajaPct[1] + cajaPct[3] / 2) / 100;
+      if (Math.abs(cx - cxp) > 0.22 || Math.abs(cy - cyp) > 0.25) return null;
+    }
+    const sx = (minx / w) * W;
+    const sy = (miny / h) * H;
+    const sw = (bwPx / w) * W;
+    const sh = (bhPx / h) * H;
+    const mask = createCanvas(w, h);
+    const mctx = mask.getContext('2d') as any;
+    if (!mctx) return null;
+    const mid = mctx.createImageData(w, h);
+    for (let p = 0; p < n; p++) {
+      if (!marca[p]) continue;
+      mid.data[p * 4] = 255;
+      mid.data[p * 4 + 1] = 255;
+      mid.data[p * 4 + 2] = 255;
+      mid.data[p * 4 + 3] = 255;
+    }
+    mctx.putImageData(mid, 0, 0);
+    const rw = Math.max(1, Math.round(sw));
+    const rh = Math.max(1, Math.round(sh));
+    const recorte = createCanvas(rw, rh);
+    const rctx = recorte.getContext('2d') as any;
+    if (!rctx) return null;
+    rctx.drawImage(imgA, sx, sy, sw, sh, 0, 0, rw, rh);
+    rctx.globalCompositeOperation = 'destination-in';
+    rctx.imageSmoothingEnabled = true;
+    rctx.drawImage(mask, minx, miny, bwPx, bhPx, 0, 0, rw, rh);
+    rctx.globalCompositeOperation = 'source-over';
+
+    const salida = createCanvas(W, H);
+    const sctx = salida.getContext('2d') as any;
+    if (!sctx) return null;
+    const k = Math.max(W / imgB.width, H / imgB.height);
+    const dw = imgB.width * k;
+    const dh = imgB.height * k;
+    sctx.drawImage(imgB, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    const zx = (zonaPct.x / 100) * W;
+    const zy = (zonaPct.y / 100) * H;
+    const zw = (zonaPct.w / 100) * W;
+    const zh = (zonaPct.h / 100) * H;
+    const kp = Math.min((zw * llenado) / sw, (zh * llenado) / sh);
+    const pw = sw * kp;
+    const ph = sh * kp;
+    const px = zx + (zw - pw) / 2;
+    const py = zy + (zh - ph) / 2;
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(recorte, px, py, pw, ph);
+    return { foto: 'data:image/jpeg;base64,' + salida.toBuffer('image/jpeg', 92).toString('base64'), caja };
+  } catch {
+    return null;
   }
 }
 
