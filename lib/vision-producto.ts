@@ -131,25 +131,32 @@ export async function analizarFotoProducto(o: { key: string; foto: string; angul
   };
 }
 
-export async function verificarFidelidad(o: { key: string; original: string; generada: string; completa?: boolean }): Promise<VerificacionFidelidad> {
+export async function verificarFidelidad(o: { key: string; original: string; generada: string; completa?: boolean; escena?: string }): Promise<VerificacionFidelidad> {
   const orig = await reducirFoto(o.original);
   const gen = await reducirFoto(o.generada);
+  const esc = o.escena ? await reducirFoto(o.escena) : '';
   const lineas = [
-    'Comparas dos imágenes de un producto. La primera es la foto original que envió el dueño desde su celular. La segunda es una escena generada por IA donde el producto fue recreado.',
-    'Revisa si el producto recreado conserva: (1) los mismos ingredientes o componentes, (2) la misma cantidad de piezas, (3) los mismos colores, (4) el mismo texto de empaque o etiqueta si lo hay.',
-    'Ignora el fondo, la luz, el ángulo de cámara y la composición.',
+    'Comparas la foto original de un producto con una escena generada por IA donde el producto fue recreado. La primera imagen es la foto original que envió el dueño desde su celular; la segunda es la escena generada.',
   ];
+  if (esc) {
+    lineas.push('La tercera imagen es la escena vacía de la que salió la segunda: es el ambiente sin el producto.');
+    lineas.push('El producto recreado es lo que está en la segunda imagen y no estaba en la tercera. Los objetos que ya están en la tercera y siguen en la segunda son parte del ambiente: no son ingredientes, piezas ni componentes del producto y no cuentan como faltas.');
+  }
+  lineas.push('Revisa si el producto recreado conserva: (1) los mismos ingredientes o componentes, (2) la misma cantidad de piezas, (3) los mismos colores, (4) el mismo texto de empaque o etiqueta si lo hay.');
+  lineas.push('Ignora el fondo, la luz, el ángulo de cámara y la composición.');
   if (o.completa === false) {
     lineas.push('La foto original está cortada o tapada: si la recreación muestra partes del producto que en la original no se ven, es una falta.');
   }
   lineas.push('Devuelve SOLO JSON: {"fiel":true,"faltas":["..."],"notas":"..."}');
   lineas.push('fiel es true solo si no hay diferencias notables en esos cuatro puntos. faltas lista cada diferencia concreta; vacío si es fiel.');
   const texto = lineas.join('\n');
-  const r = await preguntar(o.key, [
+  const contenido: unknown[] = [
     { type: 'image_url', image_url: { url: orig } },
     { type: 'image_url', image_url: { url: gen } },
-    { type: 'text', text: texto },
-  ], 600);
+  ];
+  if (esc) contenido.push({ type: 'image_url', image_url: { url: esc } });
+  contenido.push({ type: 'text', text: texto });
+  const r = await preguntar(o.key, contenido, 600);
   const obj = r.obj || {};
   const fiel = obj.fiel === true || obj.fiel === 'true';
   const faltas = Array.isArray(obj.faltas) ? obj.faltas.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 6) : [];

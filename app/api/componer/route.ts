@@ -727,7 +727,7 @@ async function faseGenerar(body: any) {
   const candidata = await generarImg(promptRecrearDe(base, desc), [fotoReferencia, guia], conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
-  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
+  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false, escena: esc.fondo });
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
@@ -791,7 +791,7 @@ async function faseRecrear(body: any) {
   const candidata = await generarImg(promptRecrearDe(base, desc, faltas, motivoEscena), [fotoReferencia, guia], conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();
-  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false });
+  const v = await verificarFidelidad({ key: DASHSCOPE_API_KEY, original: fotoReferencia, generada: candidata, completa: analisis.completo !== false, escena });
   tiempos.verificacion_ms = Date.now() - tv;
   if (v.ok) contarUsoVL(conteo, v.uso);
 
