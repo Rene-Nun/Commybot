@@ -121,7 +121,7 @@ export default function Page() {
         setRes(B);
       } else if (B.fase === 'reintento') {
         setEtapa('La recreación no pasó la verificación; hago un último intento…');
-        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, aviso_escena: B.aviso_escena || undefined, intentos_previos: B.intentos ?? 1, ...comun });
+        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, aviso_escena: B.aviso_escena || undefined, intentos_previos: B.intentos ?? 1, caja_anterior: (B.validacion_escena && B.validacion_escena.revisado && B.validacion_escena.revisado.caja) || undefined, ...comun });
         acum.push(limpiar(C));
         setFases(acum.slice());
         if (C.candidata) setCandidata(C.candidata);

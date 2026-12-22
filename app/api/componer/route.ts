@@ -384,6 +384,27 @@ async function validarEscenaContrato(
   return { ok, sem, val: v.ok ? v : null, motivo, motivoPrompt, revision };
 }
 
+function ajusteGuia(zona: ZonaCaja, cajaPrev: number[] | null): { escala: number; offX: number; offY: number } {
+  let escala = 0.55;
+  let offX = 0;
+  let offY = 0;
+  if (cajaPrev && cajaPrev.length === 4 && cajaPrev.every((v) => Number.isFinite(Number(v)))) {
+    const px = Number(cajaPrev[0]);
+    const py = Number(cajaPrev[1]);
+    const pw = Math.max(1, Number(cajaPrev[2]));
+    const ph = Math.max(1, Number(cajaPrev[3]));
+    const k = Math.min(1, (zona.w * 0.92) / pw, (zona.h * 0.92) / ph);
+    if (k < 1) escala = Math.max(0.28, 0.55 * k);
+    const zcx = zona.x + zona.w / 2;
+    const zcy = zona.y + zona.h / 2;
+    const cx = px + pw / 2;
+    const cy = py + ph / 2;
+    offX = Math.max(-zona.w * 0.2, Math.min(zona.w * 0.2, zcx - cx));
+    offY = Math.max(-zona.h * 0.2, Math.min(zona.h * 0.2, zcy - cy));
+  }
+  return { escala, offX, offY };
+}
+
 // Compuerta de la recreacion: no le pregunta a la vision. Compara la recreacion contra la
 // escena vacia de la que salio, localiza ahi el producto por diferencia y revisa con esa
 // silueta que quede entero dentro del cuadro y que no invada las cajas reales de los textos y
@@ -401,13 +422,17 @@ async function validarRecreacion(
   tiempos.medicion_ms = (tiempos.medicion_ms || 0) + (Date.now() - t);
   const completo = m.ok && m.completo;
   const libre = m.ok && m.libre;
-  const sem = m.ok && completo && libre;
+  const zc = L.zonas.producto;
+  const tol = 2;
+  const enZona = m.ok && !!m.caja && m.caja[0] >= zc.x - tol && m.caja[1] >= zc.y - tol && m.caja[0] + m.caja[2] <= zc.x + zc.w + tol && m.caja[1] + m.caja[3] <= zc.y + zc.h + tol;
+  const sem = m.ok && completo && libre && enZona;
   const ok = sem && r.ok;
   const partes: string[] = [];
   if (!m.ok) partes.push(m.motivo || 'no se pudo medir el producto en la recreación');
   else {
     if (!completo) partes.push('producto cortado por el borde del cuadro');
     if (!libre) partes.push('producto sobre la zona de texto o logo');
+    if (!enZona) partes.push('producto fuera de la posición del layout');
   }
   if (!r.ok) partes.push('contraste: ' + (r.fallos.join(', ') || 'sin medicion'));
   const motivo = ok ? '' : (partes.join('; ') || 'sin motivo');
@@ -418,6 +443,7 @@ async function validarRecreacion(
     else {
       if (!completo) mp.push('el producto se ve completo dentro del cuadro, sin tocar los bordes');
       if (!libre) mp.push('el producto queda libre de las zonas de texto y logo');
+      if (!enZona) mp.push('el producto queda dentro de la zona del layout del ' + zc.x + ' al ' + (zc.x + zc.w) + ' por ciento del ancho y del ' + zc.y + ' al ' + (zc.y + zc.h) + ' por ciento del alto');
     }
     motivoPrompt = mp.join('; ').slice(0, 300);
   }
@@ -428,7 +454,7 @@ async function validarRecreacion(
     producto_completo: completo,
     libre_zonas: libre,
     caja: m.caja,
-    motivo: m.motivo,
+    motivo: ok ? '' : partes.join('; '),
     uso: { prompt_tokens: 0, completion_tokens: 0 },
     ms: m.ms,
   };
@@ -786,8 +812,10 @@ async function faseRecrear(body: any) {
     avisoEscena = esc.aviso || '';
   }
 
+  const cajaPrev = Array.isArray(body.caja_anterior) && body.caja_anterior.length === 4 ? body.caja_anterior.map((v: any) => Number(v)) : null;
+  const ajuste = ajusteGuia(L.zonas.producto, cajaPrev);
   const t = Date.now();
-  const guia = await componerGuia(escena, productoGuia, L.zonas.producto);
+  const guia = await componerGuia(escena, productoGuia, L.zonas.producto, 1024, 1280, ajuste);
   const candidata = await generarImg(promptRecrearDe(base, desc, faltas, motivoEscena), [fotoReferencia, guia], conteo);
   tiempos.recreacion_ms = Date.now() - t;
   const tv = Date.now();

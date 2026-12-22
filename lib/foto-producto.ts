@@ -319,7 +319,8 @@ export async function componerGuia(
   producto: string,
   zona: { x: number; y: number; w: number; h: number },
   W = 1024,
-  H = 1280
+  H = 1280,
+  ajuste?: { escala?: number; offX?: number; offY?: number }
 ): Promise<string> {
   try {
     const bEsc = escena.includes(';base64,') ? escena.split(';base64,')[1] : escena;
@@ -342,13 +343,18 @@ export async function componerGuia(
     // la silueta visible para escalar el producto real y no el lienzo vacio.
     const sil = await siluetaAlpha(imgProd);
     const src = sil || { x: 0, y: 0, w: imgProd.width, h: imgProd.height };
-    // 70% de la zona: el modelo suele agrandar el producto; con colchon queda dentro del
-    // contrato y luego el motor reencuadra la toma al tamaño de la zona.
-    const kp = Math.min(zw / src.w, zh / src.h) * 0.7;
+    // El modelo suele agrandar el producto: la guia lo coloca por debajo del tamano de la
+    // zona (55%) y el segundo intento corrige escala y centro con la caja medida en el primero.
+    const escala = ajuste && typeof ajuste.escala === 'number' ? Math.max(0.15, Math.min(1, ajuste.escala)) : 0.55;
+    const kp = Math.min(zw / src.w, zh / src.h) * escala;
     const pw = Math.max(1, src.w * kp);
     const ph = Math.max(1, src.h * kp);
-    const px = zx + (zw - pw) / 2;
-    const py = zy + (zh - ph) / 2;
+    const offXPx = ((ajuste && ajuste.offX ? ajuste.offX : 0) / 100) * W;
+    const offYPx = ((ajuste && ajuste.offY ? ajuste.offY : 0) / 100) * H;
+    let px = zx + (zw - pw) / 2 + offXPx;
+    let py = zy + (zh - ph) / 2 + offYPx;
+    px = Math.min(zx + Math.max(0, zw - pw), Math.max(zx, px));
+    py = Math.min(zy + Math.max(0, zh - ph), Math.max(zy, py));
 
     // El producto pegado con borde suave para que la guia se lea como una sola toma.
     const capa = createCanvas(W, H);
