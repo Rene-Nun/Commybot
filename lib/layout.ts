@@ -68,15 +68,15 @@ export const EXPECTATIVA: Layout = {
   zonas: {
     textos: {
       frase_inicial: { x: 10, y: 5.5, w: 60, rol: 'secundaria', tamano: 6, min: 3.5, alineacion: 'izq', peso: 600, color: 'claro', fuente: 'apoyo', pide: 'La expectativa, en primera persona y breve; deja la idea abierta.' },
-      remate: { x: 22.5, y: 20, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: 'claro', fuente: 'apoyo', pide: 'La respuesta corta y concreta a esa expectativa; la palabra más fuerte al final.' },
+      remate: { x: 22.5, y: 17.5, w: 55, rol: 'dominante', tamano: 6.8, min: 4, alineacion: 'centro', peso: 600, color: 'claro', fuente: 'apoyo', pide: 'La respuesta corta y concreta a esa expectativa; la palabra más fuerte al final.' },
       descripcion: { ancla: 'abajo_izquierda', angulo: 30, curva: -16, dx: -2, dy: -5, w: 17, rol: 'apoyo', tamano: 2.9, min: 2, alineacion: 'izq', peso: 500, color: 'claro', fuente: 'apoyo', pide: 'Nombre del platillo o producto y porción o medida si la hay.' },
     },
-    producto: { x: 9.5, y: 28, w: 81, h: 47 },
+    producto: { x: 31.5, y: 30, w: 40, h: 43 },
     marco: { caja: { x: 31.5, y: 30, w: 40, h: 43 }, grosor: 0.7, radio: 4, color: 'claro' },
     logo: { x: 39.4, y: 82.5, w: 24, h: 11 },
   },
   contrato_foto: {
-    zonas_libres: [{ x: 0, y: 0, w: 100, h: 27 }, { x: 0, y: 76, w: 100, h: 24 }],
+    zonas_libres: [{ x: 0, y: 0, w: 100, h: 29 }, { x: 0, y: 76, w: 100, h: 24 }],
     nota: 'El producto queda dentro del marco; el tercio de arriba y la franja de abajo, limpios.',
   },
 };
@@ -344,7 +344,7 @@ function contrasteSobreLum(lumTexto: number, lums: number[]): number {
   if (!lums.length) return 0;
   const s = lums.slice().sort((p, q) => p - q);
   const mediana = s[Math.floor(s.length / 2)];
-  const idx = lumTexto >= mediana ? Math.min(s.length - 1, Math.floor(s.length * 0.85)) : Math.max(0, Math.floor(s.length * 0.15));
+  const idx = lumTexto >= mediana ? Math.min(s.length - 1, Math.floor(s.length * 0.95)) : Math.max(0, Math.floor(s.length * 0.05));
   return razonLum(lumTexto, s[idx]);
 }
 
@@ -702,9 +702,7 @@ export async function renderLayout(input: {
   if (cajaFotoOk) encajarFotoEnZona(ctx, img, L.zonas.producto, cajaFotoOk, W, H, escenaFondo);
   else cubrir(ctx, img, W, H);
 
-  const muestra = createCanvas(W, H);
-  const mctx = muestra.getContext('2d') as any;
-  mctx.drawImage(canvas as any, 0, 0);
+  let mctx: any = null;
 
   // Luminancias (WCAG, 0..1) de los pixeles ya renderizados dentro de una caja.
   const lumsFondo = (x: number, y: number, w: number, h: number): number[] => {
@@ -813,6 +811,10 @@ export async function renderLayout(input: {
         elementos: L.decoracion.tipo === 'destellos' ? dibujarDestellos(ctx, L, W, H, roles.acento) : 0,
       }
     : null;
+
+  const muestra = createCanvas(W, H);
+  mctx = muestra.getContext('2d') as any;
+  mctx.drawImage(canvas as any, 0, 0);
 
   const umbralBase = L.contraste_minimo ?? 4.5;
   const umbralLogo = UMBRAL_LOGO;
