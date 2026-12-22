@@ -135,7 +135,7 @@ function construirBase(layoutId: string, escena: string, paleta: string[], fondo
 // promptEscenaDe y promptRecrearDe. El director lo recibe para escribir "fondo" con la superficie y la banda
 // tranquila donde el layout las necesita.
 function contratoFondo(): string {
-  return 'El fondo se ve detrás de un anuncio. El ambiente debe incluir una superficie de mesa o mostrador continua y despejada donde se colocará el producto, y espacio tranquilo alrededor para los textos y el logo. Los objetos del ambiente se acomodan en los bordes y las esquinas y guardan proporción con el producto real.';
+  return 'El fondo se ve detrás de un anuncio y muestra únicamente el ambiente vacío del local: paredes, ventanas, puertas, sillas, plantas o adornos simples, sin letras, logotipos ni etiquetas. La mesa o mostrador queda despejada, continua y limpia, sin alimentos, bebidas, platos ni papeles con texto. Los objetos del ambiente se acomodan en los bordes y las esquinas y guardan proporción con el producto real.';
 }
 
 // Escena de fondo para la foto compatible: el ambiente que decide el director de arte, con el
@@ -146,6 +146,7 @@ function promptEscenaDe(b: Base, motivo?: string): string {
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
   frases.push('Ambiente: ' + b.fondo + '.');
   frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente. La superficie de la mesa o mostrador se ve despejada, continua y limpia, con espacio libre para colocar el producto.');
+  frases.push('El fondo muestra únicamente el ambiente vacío del local: paredes, ventanas, sillas, plantas o adornos simples; en la mesa no hay alimentos, bebidas, platos, papeles ni objetos con letras.');
   frases.push('El ambiente de ese lugar se ve alrededor de esa superficie.');
   frases.push('La toma está a la distancia de una foto de celular tomada desde el asiento de un comensal frente a la mesa: la superficie despejada tiene el tamaño real que se ve ahí y todo el ambiente guarda esa proporción.');
   frases.push('La toma es con ' + b.anguloTexto + ', a la altura de esa superficie.');
@@ -712,17 +713,31 @@ function leerContexto(body: any): Contexto | { error: NextResponse } {
 
 // Fase 2: escena unica sin producto (validada), primera recreacion con la foto de referencia
 // y, si la fidelidad pasa, composicion con el acomodo elegido por mapa de detalle.
-async function generarEscenaUnica(base: Base, tiempos: Record<string, number>, conteo: Conteo): Promise<{ ok: boolean; fondo: string; val: ValidacionEscena; motivo: string }> {
+async function generarEscenaUnica(base: Base, tiempos: Record<string, number>, conteo: Conteo): Promise<{ ok: boolean; fondo: string; val: ValidacionEscena; motivo: string; intentos: number }> {
   const te = Date.now();
-  const fondo = await generarImg(promptEscenaDe(base), null, conteo);
-  const tv = Date.now();
-  const val = await validarEscenaVacia({ key: DASHSCOPE_API_KEY, foto: fondo });
-  tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - tv);
+  const intentos: { fondo: string; val: ValidacionEscena; motivo: string; ok: boolean }[] = [];
+  for (let i = 0; i < 2; i++) {
+    const motivoPrev = i > 0 ? intentos[i - 1].motivo : '';
+    const fondo = await generarImg(promptEscenaDe(base, i > 0 ? motivoPrev : undefined), null, conteo);
+    const tv = Date.now();
+    const val = await validarEscenaVacia({ key: DASHSCOPE_API_KEY, foto: fondo });
+    tiempos.validacion_ms = (tiempos.validacion_ms || 0) + (Date.now() - tv);
+    if (val.ok) contarUsoVL(conteo, val.uso);
+    const ok = !!val.ok && val.lienzo && val.zona_producto;
+    const motivo = ok ? '' : (val.motivo || (!val.ok ? 'sin respuesta de la revisión' : !val.lienzo ? 'no llena el cuadro' : 'contiene comida o texto ajeno'));
+    intentos.push({ fondo, val, motivo, ok });
+    if (ok) break;
+  }
   tiempos.escena_ms = (tiempos.escena_ms || 0) + (Date.now() - te);
-  if (val.ok) contarUsoVL(conteo, val.uso);
-  const ok = !!val.ok && val.lienzo && val.zona_producto;
-  const motivo = ok ? '' : (val.motivo || (!val.ok ? 'sin respuesta de la revisión' : !val.lienzo ? 'no llena el cuadro' : 'contiene comida o texto ajeno'));
-  return { ok, fondo, val, motivo };
+  const bueno = intentos.find((x) => x.ok);
+  const ultimo = intentos[intentos.length - 1];
+  return {
+    ok: !!bueno,
+    fondo: bueno ? bueno.fondo : ultimo.fondo,
+    val: bueno ? bueno.val : ultimo.val,
+    motivo: bueno ? '' : ultimo.motivo,
+    intentos: intentos.length,
+  };
 }
 
 // Analiza la imagen con el mapa de detalle/contraste y prueba los acomodos del layout.
