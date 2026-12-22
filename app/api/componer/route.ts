@@ -844,6 +844,7 @@ async function faseGenerar(body: any) {
       respaldo: true,
       aviso: 'La escena vacía no pasó la validación (' + esc.motivo + '); se compone tu foto original mejorada a sangre con los textos del layout.',
       escena_validacion: esc.val,
+      escena_intentos: esc.intentos,
     }, tiempos, conteo, t0);
   }
 
@@ -863,12 +864,13 @@ async function faseGenerar(body: any) {
   if (v.ok) contarUsoVL(conteo, v.uso);
 
   if (v.ok && v.fiel) {
-    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v }, tiempos, conteo, t0);
+    return componer(body, L, pieza, candidata, { ruta: 'recreada', intentos: 1, verificacion: v, escena_intentos: esc.intentos }, tiempos, conteo, t0);
   }
   tiempos.total_ms = Date.now() - t0;
   return NextResponse.json({
     fase: 'reintento',
     intentos: 1,
+    escena_intentos: esc.intentos,
     verificacion: v,
     candidata: await comprimirJpeg(candidata, GEN_H, 88),
     escena_vacia: await comprimirJpeg(esc.fondo, GEN_H, 88),
@@ -898,6 +900,7 @@ async function faseRecrear(body: any) {
         respaldo: true,
         aviso: 'La escena vacía no pasó la validación (' + esc.motivo + '); se compone tu foto original mejorada a sangre con los textos del layout.',
         escena_validacion: esc.val,
+        escena_intentos: esc.intentos,
       }, tiempos, conteo, t0);
     }
     escena = esc.fondo;
@@ -960,6 +963,7 @@ async function componer(
     aviso_escena?: string;
     respaldo?: boolean;
     escena_validacion?: any;
+    escena_intentos?: number;
   },
   tiempos: Record<string, number>,
   conteo: Conteo,
@@ -981,6 +985,7 @@ async function componer(
     ...(extra.aviso ? { aviso: extra.aviso } : {}),
     ...(extra.aviso_escena ? { aviso_escena: extra.aviso_escena } : {}),
     ...(extra.escena_validacion ? { escena_validacion: extra.escena_validacion } : {}),
+    ...(extra.escena_intentos ? { escena_intentos: extra.escena_intentos } : {}),
     modelo_imagen: MODELO_IMAGEN,
     ...(body.sin_imagen ? {} : { image: 'data:image/png;base64,' + out.png.toString('base64') }),
     ...(body.ver_escena ? { escena: escenaFinal } : {}),
