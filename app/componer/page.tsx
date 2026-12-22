@@ -41,11 +41,13 @@ function limpiar(j: any) {
   if (!j) return j;
   const c = { ...j };
   delete c.foto_mejorada;
+  delete c.foto_original;
   delete c.foto_referencia;
   delete c.foto_contorno;
   delete c.image;
   delete c.escena_vacia;
   delete c.candidata;
+  delete c.mapa_overlay;
   if (typeof c.escena === 'string' && c.escena.startsWith('data:')) delete c.escena;
   return c;
 }
@@ -108,9 +110,9 @@ export default function Page() {
       const A = await post({ fase: 'preparar', contexto, giro: giro || undefined, tono: tono || undefined, paleta: paleta.trim() || undefined, layout: layoutSel || undefined, foto });
       acum.push(limpiar(A));
       setFases(acum.slice());
-      const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, foto_referencia: A.foto_referencia, foto_contorno: A.foto_contorno, caja_mejorada: A.caja_mejorada, contorno_ok: A.contorno?.ok === true, escena: A.escena, escena_fondo: A.escena_fondo, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
+      const comun = { pieza: A.pieza, analisis: A.analisis, foto_mejorada: A.foto_mejorada, foto_original: A.foto_original, foto_referencia: A.foto_referencia, foto_contorno: A.foto_contorno, caja_mejorada: A.caja_mejorada, contorno_ok: A.contorno?.ok === true, escena: A.escena, escena_fondo: A.escena_fondo, paleta: paleta.trim() || undefined, logo: logo || undefined, ver_escena: verEscena || undefined };
 
-      setEtapa('Generando la escena del anuncio y colocando tu producto…');
+      setEtapa('Generando la escena y la recreación del producto…');
       const B = await post({ fase: 'generar', compatible: A.compatible, ...comun });
       acum.push(limpiar(B));
       setFases(acum.slice());
@@ -120,8 +122,8 @@ export default function Page() {
         setCandidata('');
         setRes(B);
       } else if (B.fase === 'reintento') {
-        setEtapa('La recreación no pasó la verificación; hago un último intento…');
-        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], motivo_escena: (B.validacion_escena && (B.validacion_escena.motivo_prompt || B.validacion_escena.motivo)) || undefined, escena_vacia: B.escena_vacia || undefined, aviso_escena: B.aviso_escena || undefined, intentos_previos: B.intentos ?? 1, caja_anterior: (B.validacion_escena && B.validacion_escena.revisado && B.validacion_escena.revisado.caja) || undefined, ...comun });
+        setEtapa('La recreación no pasó la verificación de fidelidad; hago un último intento…');
+        const C = await post({ fase: 'recrear', faltas: (B.verificacion && B.verificacion.faltas) || [], escena_vacia: B.escena_vacia || undefined, intentos_previos: B.intentos ?? 1, ...comun });
         acum.push(limpiar(C));
         setFases(acum.slice());
         if (C.candidata) setCandidata(C.candidata);
@@ -129,7 +131,7 @@ export default function Page() {
           setCandidata('');
           setRes(C);
         } else if (C.fase === 'fidelidad_fallida') {
-          setEtapa('La recreación no pasó la verificación; compongo tu foto original mejorada sobre una escena nueva…');
+          setEtapa('La recreación no pasó la verificación en dos intentos; compongo tu foto original mejorada con los textos del layout…');
           const D = await post({ fase: 'respaldo', verificacion: C.verificacion, intentos_previos: C.intentos ?? 1, ...comun });
           acum.push(limpiar(D));
           setFases(acum.slice());
@@ -229,20 +231,27 @@ export default function Page() {
 
       {candidata ? (
         <div style={{ marginTop: 16 }}>
-          <p style={{ fontSize: 13, fontWeight: 600 }}>Recreación rechazada por la compuerta</p>
-          <img src={candidata} alt="recreación rechazada" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
+          <p style={{ fontSize: 13, fontWeight: 600 }}>Recreación del intento 1 (no pasó fidelidad; se reintenta)</p>
+          <img src={candidata} alt="recreación del intento 1" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
         </div>
       ) : null}
 
       {res && res.image ? (
         <div style={{ marginTop: 16 }}>
           <p style={{ fontSize: 13 }}>
-            Layout: <b>{res.pieza?.layout}</b> · Ruta: <b>{res.ruta}</b> · Recreación: {res.intentos_recreacion} intento(s) ·
+            Layout: <b>{res.pieza?.layout}</b> · Ruta: <b>{res.ruta}</b>{res.respaldo ? ' (respaldo)' : ''} · Recreación: {res.intentos_recreacion} intento(s) ·
+            Acomodo: <b>{res.acomodo?.id || '—'}</b>{res.acomodo?.seguridad ? ' (seguridad)' : ''} ·
             Foto: {res.analisis?.angulo} / {res.analisis?.calidad} / completo: {String(res.analisis?.completo)} ·
             Total: {Math.round(totalMs / 100) / 10} s · ~USD {Math.round(totalUsd * 10000) / 10000}
           </p>
           {res.aviso ? <p style={{ fontSize: 13, color: '#8a5a00' }}>{res.aviso}</p> : null}
           <img src={res.image} alt="pieza" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
+          {res.mapa_overlay ? (
+            <>
+              <p style={{ fontSize: 13, fontWeight: 600 }}>Mapa de zonas y caja aproximada (overlay de prueba)</p>
+              <img src={res.mapa_overlay} alt="mapa de zonas y caja" style={{ width: '100%', height: 'auto', borderRadius: 6 }} />
+            </>
+          ) : null}
           {res.escena ? (
             <>
               <p style={{ fontSize: 13, fontWeight: 600 }}>Escena sin textos</p>

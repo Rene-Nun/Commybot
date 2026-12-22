@@ -46,6 +46,7 @@ export type Layout = {
   contraste_minimo?: number;
   angulo_camara?: string;
   decoracion?: { tipo: string; intensidad?: string };
+  seguridad?: { franjas: { y0: number; y1: number }[] };
   choque_logo?: { zona: string; accion: string };
   zonas: {
     textos: Record<string, ZonaTexto>;
@@ -774,6 +775,38 @@ export async function renderLayout(input: {
 
   const fallos: string[] = [];
 
+  if (L.seguridad && Array.isArray(L.seguridad.franjas)) {
+    const hex = normalHex(roles.oscuro) || '#141414';
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    const rgb = r + ',' + g + ',' + b;
+    for (const f of L.seguridad.franjas) {
+      if (!(f.y1 > f.y0)) continue;
+      const y0 = (f.y0 / 100) * H;
+      const y1 = (f.y1 / 100) * H;
+      const gd = ctx.createLinearGradient(0, y0, 0, y1);
+      const tope = f.y0 <= 0.01;
+      const piso = f.y1 >= 99.99;
+      if (tope) {
+        gd.addColorStop(0, 'rgba(' + rgb + ',0.94)');
+        gd.addColorStop(0.9, 'rgba(' + rgb + ',0.92)');
+        gd.addColorStop(1, 'rgba(' + rgb + ',0)');
+      } else if (piso) {
+        gd.addColorStop(0, 'rgba(' + rgb + ',0)');
+        gd.addColorStop(0.05, 'rgba(' + rgb + ',0.92)');
+        gd.addColorStop(1, 'rgba(' + rgb + ',0.94)');
+      } else {
+        gd.addColorStop(0, 'rgba(' + rgb + ',0)');
+        gd.addColorStop(0.15, 'rgba(' + rgb + ',0.92)');
+        gd.addColorStop(0.85, 'rgba(' + rgb + ',0.92)');
+        gd.addColorStop(1, 'rgba(' + rgb + ',0)');
+      }
+      ctx.fillStyle = gd;
+      ctx.fillRect(0, y0, W, y1 - y0);
+    }
+  }
+
   const zP = L.zonas.producto;
   const mz = L.zonas.marco;
   let marco: { x: number; y: number; w: number; h: number } | null = null;
@@ -1005,7 +1038,7 @@ export async function renderLayout(input: {
       if (tipo === 'declarado') {
         return { vx: caja.x - pad, vy: caja.y - pad * 1.4, vw: caja.w + 2 * pad, vh: caja.h + pad * 2.4, aTop: 0, aMid: alfa, aBot: 0, rgb };
       }
-      return { vx: caja.x - pad, vy: caja.y - pad * 1.3, vw: caja.w + 2 * pad, vh: caja.h + pad * 2.2, aTop: alfa * 0.6, aMid: alfa, aBot: alfa * 0.6, rgb };
+      return { vx: caja.x - pad, vy: caja.y - pad * 1.3, vw: caja.w + 2 * pad, vh: caja.h + pad * 2.2, aTop: 0, aMid: alfa, aBot: 0, rgb };
     };
 
     const decl = [z.color || 'claro', ...(z.colores_linea || [])];

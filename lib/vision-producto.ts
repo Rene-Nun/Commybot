@@ -194,6 +194,8 @@ export type ValidacionEscena = {
   zona_producto: boolean;
   producto_completo?: boolean;
   libre_zonas?: boolean;
+  sin_comida?: boolean;
+  sin_texto_ajeno?: boolean;
   caja: [number, number, number, number] | null;
   motivo: string;
   uso: Uso;
@@ -267,6 +269,41 @@ export async function validarEscena(o: {
     zona_producto: pc && lz,
     producto_completo: pc,
     libre_zonas: lz,
+    caja: null,
+    motivo,
+    uso: r.uso,
+    ms: r.ms,
+  };
+}
+
+// Valida una escena vacia para la nueva composicion: una sola toma que llena el cuadro,
+// sin comida ni objetos con texto ajeno. Ya no exige una zona fija para el producto.
+export async function validarEscenaVacia(o: {
+  key: string;
+  foto: string;
+  ambiente?: string;
+}): Promise<ValidacionEscena> {
+  const foto = await reducirFoto(o.foto);
+  const lineas: string[] = [];
+  lineas.push('Revisas una fotografía de fondo para un anuncio, sin producto ni textos del anuncio.');
+  lineas.push('lienzo: true si la foto llena todo el cuadro como una sola toma continua; false si hay franjas, bloques lisos de relleno, mitades vacías o recortes pegados.');
+  lineas.push('sin_comida: true si no se ve comida, platos con comida, producto ni ingredientes.');
+  lineas.push('sin_texto_ajeno: true si no hay letreros, menús, logotipos, marcas ni textos legibles ajenos al anuncio.');
+  lineas.push('Devuelve SOLO JSON: {"lienzo":true|false,"sin_comida":true|false,"sin_texto_ajeno":true|false,"motivo":"..."}');
+  lineas.push('motivo: una frase corta con lo que falló; vacío si todo está bien.');
+  const r = await preguntar(o.key, [{ type: 'image_url', image_url: { url: foto } }, { type: 'text', text: lineas.join('\n') }], 220);
+  const obj = r.obj || {};
+  const si = (x: unknown) => x === true || x === 'true';
+  const motivo = typeof obj.motivo === 'string' ? obj.motivo.replace(/\s+/g, ' ').trim().slice(0, 240) : '';
+  const sinComida = si(obj.sin_comida);
+  const sinTexto = si(obj.sin_texto_ajeno);
+  const lienzo = si(obj.lienzo);
+  return {
+    ok: !!r.obj,
+    lienzo,
+    zona_producto: sinComida && sinTexto,
+    sin_comida: sinComida,
+    sin_texto_ajeno: sinTexto,
     caja: null,
     motivo,
     uso: r.uso,
