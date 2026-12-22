@@ -344,7 +344,7 @@ function contrasteSobreLum(lumTexto: number, lums: number[]): number {
   if (!lums.length) return 0;
   const s = lums.slice().sort((p, q) => p - q);
   const mediana = s[Math.floor(s.length / 2)];
-  const idx = lumTexto >= mediana ? Math.min(s.length - 1, Math.floor(s.length * 0.95)) : Math.max(0, Math.floor(s.length * 0.05));
+  const idx = lumTexto >= mediana ? Math.min(s.length - 1, Math.floor(s.length * 0.98)) : Math.max(0, Math.floor(s.length * 0.02));
   return razonLum(lumTexto, s[idx]);
 }
 
