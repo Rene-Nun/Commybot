@@ -786,9 +786,10 @@ async function componerConAcomodo(
   }
   tiempos.seleccion_ms = (tiempos.seleccion_ms || 0) + (Date.now() - tSel);
   let elegido: any = null;
-  if (mejor && mejor.ev.puntaje >= 30) elegido = mejor;
+  // Preferir siempre la mejor variante valida que no sea la de seguridad; la seguridad
+  // solo es respaldo cuando ninguna variante normal pasa.
+  if (mejor) elegido = mejor;
   if (!elegido && seg && seg.r.ok) elegido = seg;
-  if (!elegido && mejor) elegido = mejor;
   if (!elegido && seg) elegido = seg;
   if (!elegido) elegido = { op: ops[0], r: null, ev: { puntaje: 0, colision: 0, detalle: 1, silencio: 0 }, valido: false };
   const out = await renderLayout({
