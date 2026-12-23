@@ -273,62 +273,58 @@ export async function mapaDeImagen(dataUrl: string, aspectW?: number, aspectH?: 
       }
     }
 
-    // Caja aproximada del producto: agrupacion compacta de celdas de detalle alto. Es solo
-    // una referencia gruesa para evitar choques; no es contorno ni se resta contra otra imagen.
+    // Caja aproximada del producto: nucleo denso del mapa de detalle. Se busca la zona con
+    // mas detalle local (con leve preferencia central), se toman las celdas de detalle alto
+    // cercanas a ese nucleo y se recorta la cola de masa. Es solo una referencia gruesa para
+    // evitar choques; no es contorno ni se resta contra otra imagen.
     const orden = celdas.map((cc) => cc.detalle).sort((a, b) => a - b);
     const q80 = orden[Math.floor(orden.length * 0.8)] ?? 0.35;
-    let umbral = Math.max(0.35, q80);
-    let alto = celdas.map((cc) => cc.detalle >= umbral);
-    if (!alto.some(Boolean)) {
-      umbral = orden[Math.floor(orden.length * 0.92)] ?? 0;
-      alto = celdas.map((cc) => cc.detalle >= umbral);
-    }
-    const vis = new Uint8Array(celdas.length);
-    const comps: number[][] = [];
+    const umbral = Math.max(0.35, q80);
+    let peak = -1;
+    let peakScore = -1;
     for (let p = 0; p < celdas.length; p++) {
-      if (!alto[p] || vis[p]) continue;
-      const comp: number[] = [p];
-      const cola: number[] = [p];
-      vis[p] = 1;
-      for (let k = 0; k < cola.length; k++) {
-        const cur = cola[k];
-        const x = cur % cols;
-        const y = (cur / cols) | 0;
-        const vecinos = [
-          x > 0 ? cur - 1 : -1,
-          x < cols - 1 ? cur + 1 : -1,
-          y > 0 ? cur - cols : -1,
-          y < rows - 1 ? cur + cols : -1,
-        ];
-        for (const t of vecinos) {
-          if (t >= 0 && alto[t] && !vis[t]) {
-            vis[t] = 1;
-            comp.push(t);
-            cola.push(t);
-          }
+      const x = p % cols;
+      const y = (p / cols) | 0;
+      let suma = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) suma += celdas[ny * cols + nx].detalle;
         }
       }
-      comps.push(comp);
-    }
-    const validos = comps.filter((c) => c.length >= 4);
-    const pool = validos.length ? validos : comps;
-    let best: number[] = [];
-    let bestScore = -1;
-    for (const comp of pool) {
-      let suma = 0;
-      for (const p of comp) suma += celdas[p].detalle;
-      const score = suma + comp.length * 0.05;
-      if (score > bestScore) {
-        bestScore = score;
-        best = comp;
+      const cx = (x + 0.5) / cols - 0.5;
+      const cy = (y + 0.5) / rows - 0.5;
+      const centro = 1 - 0.3 * Math.min(1, Math.sqrt(cx * cx + cy * cy) / 0.707);
+      const score = suma * centro;
+      if (score > peakScore) {
+        peakScore = score;
+        peak = p;
       }
     }
     let cajaAprox: [number, number, number, number] | null = null;
-    if (best.length) {
+    if (peak >= 0) {
+      const px = peak % cols;
+      const py = (peak / cols) | 0;
+      const radio = 4;
+      let elegidas: number[] = [];
+      for (let y = Math.max(0, py - radio); y <= Math.min(rows - 1, py + radio); y++) {
+        for (let x = Math.max(0, px - radio); x <= Math.min(cols - 1, px + radio); x++) {
+          const p = y * cols + x;
+          if (celdas[p].detalle >= umbral) elegidas.push(p);
+        }
+      }
+      if (!elegidas.length) {
+        for (let y = Math.max(0, py - 2); y <= Math.min(rows - 1, py + 2); y++) {
+          for (let x = Math.max(0, px - 2); x <= Math.min(cols - 1, px + 2); x++) {
+            elegidas.push(y * cols + x);
+          }
+        }
+      }
       const xb = new Array(cols).fill(0);
       const yb = new Array(rows).fill(0);
       let total = 0;
-      for (const p of best) {
+      for (const p of elegidas) {
         const w = Math.max(0.001, celdas[p].detalle);
         xb[p % cols] += w;
         yb[(p / cols) | 0] += w;
@@ -349,8 +345,8 @@ export async function mapaDeImagen(dataUrl: string, aspectW?: number, aspectH?: 
         }
         return [Math.min(lo, hi), Math.max(lo, hi)];
       };
-      const [x0, x1] = rango(xb, 0.06);
-      const [y0, y1] = rango(yb, 0.06);
+      const [x0, x1] = rango(xb, 0.08);
+      const [y0, y1] = rango(yb, 0.08);
       cajaAprox = [
         Math.round(((x0 * 100) / cols) * 10) / 10,
         Math.round(((y0 * 100) / rows) * 10) / 10,
