@@ -135,7 +135,17 @@ function construirBase(layoutId: string, escena: string, paleta: string[], fondo
 // promptEscenaDe y promptRecrearDe. El director lo recibe para escribir "fondo" con la superficie y la banda
 // tranquila donde el layout las necesita.
 function contratoFondo(): string {
-  return 'El fondo se ve detrás de un anuncio y muestra únicamente el ambiente vacío del local: paredes, ventanas, puertas, sillas, plantas o adornos simples, sin letras, logotipos ni etiquetas. La mesa o mostrador queda despejada, continua y limpia, sin alimentos, bebidas, platos ni papeles con texto. Los objetos del ambiente se acomodan en los bordes y las esquinas y guardan proporción con el producto real.';
+  return 'El campo "fondo" describe únicamente el ambiente vacío del local: paredes lisas y limpias, ventanas, puertas, sillas, plantas o adornos simples en bordes y esquinas, y la mesa o mostrador completamente despejados y continuos. En ese fondo no se ven productos, alimentos, bebidas, platos, empaques, letreros, carteles, logotipos ni texto. No menciones esos elementos en el texto del fondo, ni siquiera para negarlos; describe solo lo que sí se ve en el local vacío.';
+}
+
+// Limpia el ambiente que escribio el director para la escena vacia: quita menciones a platos,
+// producto, comida o bebida que el modelo de imagen podria convertir en objetos reales.
+function limpiarFondoParaEscena(fondo: string): string {
+  let t = String(fondo || '');
+  t = t.replace(/\b(?:bajo|sobre|con|sin|para|del|el|la|los|las|un|una)\s+(?:el\s+|la\s+|los\s+|las\s+|un\s+|una\s+)?(?:plato|platos|producto|productos|comida|comidas|alimento|alimentos|bebida|bebidas|vaso|vasos|taza|tazas|bandeja|bandejas)\b/gi, ' ');
+  t = t.replace(/\b(?:plato|platos|producto|productos|comida|comidas|alimento|alimentos|bebida|bebidas|vaso|vasos|taza|tazas|bandeja|bandejas|servido|servida|servidos)\b/gi, ' ');
+  t = t.replace(/\s{2,}/g, ' ').replace(/\s+([,.;])/g, '$1').trim();
+  return (t || 'paredes limpias, ventanas, sillas y plantas en las esquinas, mesa despejada').slice(0, 360);
 }
 
 // Escena de fondo para la foto compatible: el ambiente que decide el director de arte, con el
@@ -143,15 +153,17 @@ function contratoFondo(): string {
 // el motor con la foto real.
 function promptEscenaDe(b: Base, motivo?: string): string {
   const frases: string[] = [];
+  const fondo = limpiarFondoParaEscena(b.fondo);
   frases.push('Fotografía publicitaria profesional, cámara y luz creíbles.');
-  frases.push('Ambiente: ' + b.fondo + '.');
-  frases.push('La imagen muestra el lugar, la luz y los objetos de ese ambiente. La superficie de la mesa o mostrador se ve despejada, continua y limpia, con espacio libre para colocar el producto.');
-  frases.push('El fondo muestra únicamente el ambiente vacío del local: paredes, ventanas, sillas, plantas o adornos simples; en la mesa no hay alimentos, bebidas, platos, papeles ni objetos con letras.');
-  frases.push('El ambiente de ese lugar se ve alrededor de esa superficie.');
+  frases.push('Ambiente: ' + fondo + '.');
+  frases.push('La imagen muestra el interior del local ambientado así: solo el lugar, la luz natural y los objetos del ambiente.');
+  frases.push('La mesa o mostrador se ve completamente vacía, limpia y continua, con la superficie lisa despejada de borde a borde y sin nada encima.');
+  frases.push('Las paredes se ven lisas y limpias, sin letreros ni texto.');
+  frases.push('Los objetos del ambiente (sillas, plantas, adornos) quedan en los bordes y las esquinas, sin tapar la superficie despejada.');
   frases.push('La toma está a la distancia de una foto de celular tomada desde el asiento de un comensal frente a la mesa: la superficie despejada tiene el tamaño real que se ve ahí y todo el ambiente guarda esa proporción.');
   frases.push('La toma es con ' + b.anguloTexto + ', a la altura de esa superficie.');
   frases.push('La paleta dominante es la del lugar; ' + (b.paleta.length ? b.paleta.join(', ') : 'los colores del negocio') + ' solo como acento.');
-  if (motivo) frases.push('Corrige respecto del intento anterior: ' + motivo + '.');
+  if (motivo) frases.push('Intento corregido: la mesa se ve completamente vacía, sin ningún objeto encima, y las paredes lisas y limpias, sin letreros ni texto.');
   return frases.join(' ');
 }
 
